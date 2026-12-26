@@ -20,25 +20,31 @@ class CliTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.project = self.root / 'unified'
-        domain = self.root / 'products/_config/product-domains/g/shop'
-        write(domain / 'start/config.json', {'name': 'Shop'})
-        write(domain / 'product-bricks/product-bricks.json',
-              {'rootGroups': [{'name': 'Core', 'bricks': [{'id': 'ordr', 'name': 'Orders'}]}]})
-        (self.root / 'products/docs/g/shop').mkdir(parents=True)
-        repository = {'metamodel': {'elementTypes': [{'id': 'application', 'name': 'Application'}]},
-                      'architecture': {'name': 'Shop EA'},
-                      'elements': [{'id': 'app-oms', 'type': 'application', 'name': 'OMS', 'props': {}}]}
-        write(self.root / 'ea/docs/g/shop/repository.js', 'window.EA_REPOSITORY = ' + json.dumps(repository) + ';\n')
+        for shop in ('web', 'store'):
+            domain = self.root / 'products/_config/product-domains/g' / shop
+            write(domain / 'start/config.json', {'name': shop.title()})
+            write(domain / 'product-bricks/product-bricks.json', {'rootGroups': [
+                {'name': 'Core', 'bricks': [{'id': 'ordr', 'name': 'Orders', 'status': 'invest'}]}]})
+            (self.root / 'products/docs/g' / shop).mkdir(parents=True)
+        for ea, time in (('local', 'eliminate'), ('group', 'invest')):
+            repository = {'metamodel': {'elementTypes': [{'id': 'application', 'name': 'Application'},
+                                                         {'id': 'organization-unit', 'name': 'Unit'}]},
+                          'architecture': {'name': ea.title()},
+                          'elements': [{'id': 'org-it', 'type': 'organization-unit', 'name': 'IT', 'props': {}},
+                                       {'id': 'app-oms', 'type': 'application', 'name': 'OMS',
+                                        'props': {'time': time, 'ownerId': 'org-it'}}]}
+            write(self.root / f'ea/docs/g/{ea}/repository.js', 'window.EA_REPOSITORY = ' + json.dumps(repository) + ';\n')
+        self.source = self.project / '_config/unified-architectures/shop'
 
     def run_cli(self, script, *arguments, **env):
         clean = {k: v for k, v in os.environ.items() if not k.startswith('UNIFIED_')}
         return subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True,
                               env=dict(clean, PYTHONDONTWRITEBYTECODE='1', **env))
 
-    def new(self):
-        return self.run_cli(TOOLKIT / 'unified.py', 'new', 'shop', '--project', str(self.project),
-                            '--product-project', '../products', '--domain', 'g/shop',
-                            '--portfolio-project', '../ea', '--architecture', 'g/shop')
+    def new(self, *views):
+        views = views or ('--product', '../products:g/web', '--product', 'store=../products:g/store',
+                          '--portfolio', 'local=../ea:g/local', '--portfolio', 'group=../ea:g/group')
+        return self.run_cli(TOOLKIT / 'unified.py', 'new', 'shop', '--project', str(self.project), *views)
 
     def launch(self, *arguments, **env):
         return self.run_cli(self.project / 'unified.py', *arguments, **env)
@@ -47,24 +53,67 @@ class CliTest(unittest.TestCase):
         path = self.project / 'unified.json'
         write(path, dict(json.loads(path.read_text()), **values))
 
-    def test_new_link_validate_build(self):
+    def link(self, *bricks):
+        write(self.source / 'links.json', {'brickLinks': list(bricks)})
+
+    def built(self):
+        result = self.launch('build', 'shop')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = (self.project / 'docs/shop/architecture.js').read_text()
+        return json.loads(text.split(' = ', 1)[1].rstrip().rstrip(';'))
+
+    def test_several_views_of_each_type(self):
         created = self.new()
         self.assertEqual(created.returncode, 0, created.stderr)
-        self.assertNotEqual(self.new().returncode, 0, 'new must refuse an existing atlas')
+        self.assertNotEqual(self.new().returncode, 0, 'new must refuse an existing ID')
         empty = self.launch('validate', 'shop')
         self.assertEqual(empty.returncode, 0, empty.stderr)
-        self.assertIn("'ordr' is not linked", empty.stdout)
+        self.assertIn('web-product: 1 of 1 bricks have no link', empty.stdout)
         self.assertEqual(self.launch('validate', 'shop', '--strict').returncode, 1)
-        links = self.project / '_config/atlases/shop/links.json'
-        write(links, {'brickLinks': [{'brickId': 'ordr', 'applicationIds': ['app-oms']}]})
-        self.assertEqual(self.launch('validate', 'shop', '--strict').returncode, 0)
-        built = self.launch('build', 'shop')
-        self.assertEqual(built.returncode, 0, built.stderr)
-        for page in ('index.html', 'shop/index.html', 'shop/atlas.js', 'shop/product/index.html',
-                     'shop/portfolio/index.html', 'shop/links/index.html', 'shop/evidence/index.html'):
-            self.assertTrue((self.project / 'docs' / page).is_file(), page)
-        write(links, {'brickLinks': [{'brickId': 'ordr', 'applicationIds': ['app-missing']}]})
-        self.assertIn('app-missing', self.launch('validate', 'shop').stderr)
+        self.link({'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms']},
+                  {'brick': 'store:brick/ordr', 'applications': ['local:app-oms']},
+                  {'brick': 'store:brick/ordr', 'applications': ['group:app-oms'], 'confidence': 'low'})
+        strict = self.launch('validate', 'shop', '--strict')
+        self.assertEqual(strict.returncode, 0, strict.stderr)
+        data = self.built()
+        self.assertEqual([b['ref'] for b in data['bricks']], ['web-product:brick/ordr', 'store:brick/ordr'])
+        self.assertEqual(data['elements']['group:app-oms']['props']['ownerId'], 'group:org-it')
+        invests = [f['subject'] for f in data['reconciliation']['findings'] if f['title'] == 'Product invests, portfolio does not']
+        self.assertEqual(invests, ['web-product:brick/ordr'], 'store also runs on an invest application in the other portfolio')
+        for page in ('links', 'evidence', 'views/web-product', 'views/store', 'views/local', 'views/group'):
+            self.assertTrue((self.project / 'docs/shop' / page / 'index.html').is_file(), page)
+
+    def test_product_views_only(self):
+        self.assertEqual(self.new('--product', '../products:g/web', '--product', '../products:g/store').returncode, 0)
+        strict = self.launch('validate', 'shop', '--strict')
+        self.assertEqual(strict.returncode, 0, strict.stderr)
+        self.assertEqual(self.built()['elements'], {})
+
+    def test_footprint_needs_evidence_in_that_view(self):
+        self.new()
+        footprint = lambda: [f['subject'] for f in self.built()['reconciliation']['findings'] if f['kind'] == 'footprint']
+        self.assertEqual(footprint(), [])
+        path = self.root / 'ea/docs/g/local/repository.js'
+        repository = json.loads(path.read_text().split(' = ', 1)[1].rstrip().rstrip(';'))
+        repository['elements'].append({'id': 'app-crm', 'type': 'application', 'name': 'CRM', 'props': {}})
+        write(path, 'window.EA_REPOSITORY = ' + json.dumps(repository) + ';\n')
+        write(self.source / 'evidence/cost.json', {'fragments': [{'id': 'c1', 'subjects': ['local:app-oms']}]})
+        self.assertEqual(footprint(), ['local:app-crm'])
+
+    def test_errors(self):
+        self.assertIn('at least two views', self.new('--product', '../products:g/web').stderr)
+        self.new()
+        for link, message in (({'brick': 'brick/ordr'}, 'must start with a view id'),
+                              ({'brick': 'store:brick/none'}, 'unknown reference'),
+                              ({'brick': 'store:brick/ordr', 'applications': ['local:org-it']}, 'expected application'),
+                              ({'brick': 'store:brick/ordr', 'applicationIds': []}, "unknown field 'applicationIds'")):
+            with self.subTest(message):
+                self.link(link)
+                self.assertIn(message, self.launch('validate', 'shop').stderr)
+        config = json.loads((self.source / 'architecture.json').read_text())
+        config['views'][1] = dict(config['views'][0], id='again')
+        write(self.source / 'architecture.json', config)
+        self.assertIn('already used by another view', self.launch('validate', 'shop').stderr)
 
     def test_launcher_checks_toolkit_path_and_pin(self):
         self.new()

@@ -1,30 +1,29 @@
-"""Load one organisation atlas: two published views, the links between them, and evidence.
+"""Load one unified architecture: two or more views, the links between them, and evidence.
 
-An atlas lives in _config/atlases/<id>/:
+It lives in _config/unified-architectures/<id>/:
 
-  atlas.json       name, description and where the two views are published
-  links.json       authored mappings between the product view and the portfolio view
-  evidence/*.json  evidence fragments (Productscape fragment format plus `subjects`)
+  architecture.json  name, description and the views
+  links.json         authored links between product views and portfolio views
+  evidence/*.json    evidence fragments (Productscape fragment format plus `subjects`)
 
-The two views are read, never written:
+The views are read, never written. There can be several of each type:
 
-- the product view from a Productscape data project (source JSON of one domain);
-- the portfolio view from an ea-factory site (the built docs/<group>/<id>/repository.js).
+- type "product": source JSON of one domain in a Productscape data project;
+- type "portfolio": a built ea-factory site (docs/<group>/<id>/repository.js).
 
-References are namespaced so links and evidence can point into either view:
-  portfolio:<element-id>          an element of the EA architecture
-  product:product/<id>            a Productscape product
-  product:brick/<id>              a Productscape product brick
-  product:data/<id>               a Productscape data asset
-  product:customer/<id>           a Productscape customer
+Every reference names its view, because IDs are only unique within one view:
+  <view>:<element-id>                             an element of a portfolio view
+  <view>:<product|brick|data|customer>/<id>       an item of a product view
 """
 import json
 import os
 from pathlib import Path
+import re
 
 CONFIDENCE = ('high', 'medium', 'low')
 MANAGEMENT_MODES = ('product', 'portfolio', 'saas')
-PRODUCT_KINDS = ('product', 'brick', 'data', 'customer')
+VIEW_TYPES = ('product', 'portfolio')
+PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers'}
 DEFAULT_RULES = {
     'activeCommits90d': 25,        # commits in 90 days that count as active development
     'lowLicenceUtilisation': 0.7,  # active users / seats below this is flagged
@@ -60,7 +59,7 @@ def walk_channels(channels):
         yield from walk_channels(channel.get('channels', []) or [])
 
 
-def load_product_view(project_dir, domain):
+def load_product_view(project_dir, domain, view_id):
     domain_dir = project_dir / '_config/product-domains' / domain
     if not domain_dir.is_dir():
         raise FileNotFoundError(f'Productscape domain not found: {domain_dir}')
@@ -68,6 +67,9 @@ def load_product_view(project_dir, domain):
     def load(relative, default):
         path = domain_dir / relative
         return read_json(path) if path.is_file() else default
+
+    def ref(kind, item_id):
+        return f'{view_id}:{kind}/{item_id}'
 
     start = load('start/config.json', {})
     products = (load('product-deployments/products.json', {}).get('portfolio') or {}).get('products', []) or []
@@ -82,17 +84,17 @@ def load_product_view(project_dir, domain):
     return {
         'name': start.get('name') or domain_dir.name,
         'description': start.get('description', ''),
-        'products': [{'id': p['id'], 'name': p.get('name', p['id']), 'group': p.get('type', ''),
+        'products': [{'ref': ref('product', p['id']), 'view': view_id, 'id': p['id'], 'name': p.get('name', p['id']), 'group': p.get('type', ''),
                       'description': p.get('description', ''), 'page': f'product-deployments/landing_pages/{p["id"]}.html',
-                      'brickIds': sorted(product_bricks.get(p['id'], ()))}
+                      'bricks': [ref('brick', b) for b in sorted(product_bricks.get(p['id'], ()))]}
                      for p in products if p.get('id')],
-        'bricks': [{'id': b['id'], 'name': b.get('name', b['id']), 'group': ' / '.join(path), 'status': b.get('status', ''),
+        'bricks': [{'ref': ref('brick', b['id']), 'view': view_id, 'id': b['id'], 'name': b.get('name', b['id']), 'group': ' / '.join(path), 'status': b.get('status', ''),
                     'description': b.get('description', ''), 'page': f'product-bricks/landing_pages/{b["id"]}.html'}
                    for b, path in walk_bricks((bricks or {}).get('rootGroups', [])) if b.get('id')],
-        'customers': [{'id': c['id'], 'name': c.get('name', c['id']), 'group': g.get('group', ''),
+        'customers': [{'ref': ref('customer', c['id']), 'view': view_id, 'id': c['id'], 'name': c.get('name', c['id']), 'group': g.get('group', ''),
                        'page': f'customers/landing_pages/{c["id"]}.html'}
                       for g in customers or [] for c in g.get('customers', []) or [] if c.get('id')],
-        'dataAssets': [{'id': a['id'], 'name': a.get('name', a['id']), 'group': group,
+        'dataAssets': [{'ref': ref('data', a['id']), 'view': view_id, 'id': a['id'], 'name': a.get('name', a['id']), 'group': group,
                         'page': f'product-bricks/data_pages/{a["id"]}.html'}
                        for a, group in walk_assets((assets or {}).get('rootGroups', [])) if a.get('id')],
     }
@@ -103,23 +105,30 @@ def load_product_view(project_dir, domain):
 PORTFOLIO_TYPES = ('capability', 'application', 'organization-unit', 'data-entity', 'stakeholder', 'technology', 'plateau')
 
 
-def load_portfolio_view(site_dir):
+# Properties that point at other elements of the same architecture.
+REFERENCE_PROPS = ('ownerId', 'capabilityIds', 'technologyIds', 'retiredIn', 'introducedIn')
+
+
+def load_portfolio_view(site_dir, view_id):
     path = site_dir / 'repository.js'
     if not path.is_file():
         raise FileNotFoundError(f'EA site not built: {path} is missing (run eascapes.py build in the EA project)')
     text = path.read_text(encoding='utf-8')
     payload = json.loads(text.split('window.EA_REPOSITORY = ', 1)[1].rstrip().rstrip(';'))
     types = {t['id']: t for t in payload['metamodel']['elementTypes']}
+    def ref(value):
+        return [ref(v) for v in value] if isinstance(value, list) else f'{view_id}:{value}' if value else value
+
     elements = {}
     for e in payload['elements']:
         if e['type'] not in PORTFOLIO_TYPES:
             continue
-        props = {k: v for k, v in e['props'].items() if k in (
+        props = {k: ref(v) if k in REFERENCE_PROPS else v for k, v in e['props'].items() if k in (
             'time', 'lifecycle', 'kind', 'vendor', 'criticality', 'businessFit', 'technicalFit', 'ownerId', 'capabilityIds',
             'technologyIds', 'retiredIn', 'introducedIn', 'costBand', 'hosting', 'standardStatus', 'importance',
             'maturity', 'targetMaturity', 'investment', 'category', 'date', 'kind')}
-        elements[e['id']] = {'id': e['id'], 'type': e['type'], 'name': e['name'], 'group': e.get('group', ''),
-                             'parent': e.get('parent'), 'props': props, 'page': f'elements/{e["id"]}.html'}
+        elements[ref(e['id'])] = {'ref': ref(e['id']), 'view': view_id, 'id': e['id'], 'type': e['type'], 'name': e['name'], 'group': e.get('group', ''),
+                             'parent': ref(e.get('parent')), 'props': props, 'page': f'elements/{e["id"]}.html'}
     architecture = payload['architecture']
     return {'name': architecture.get('name', ''), 'description': architecture.get('description', ''),
             'disclaimer': architecture.get('disclaimer', ''), 'organization': architecture.get('organization', {}),
@@ -127,21 +136,32 @@ def load_portfolio_view(site_dir):
             'elements': elements}
 
 
-# ---------------------------------------------------------------- the atlas
+# ---------------------------------------------------------------- the unified architecture
 
-class Atlas:
-    def __init__(self, atlas_dir, docs_root):
-        self.dir = Path(atlas_dir)
+# links.json: list name -> (the product-view item it starts from, its kind, the reference fields into portfolio views)
+LINK_SHAPES = {
+    'brickLinks': ('brick', 'brick', {'capabilities': 'capability', 'applications': 'application'}),
+    'productLinks': ('product', 'product', {'applications': 'application'}),
+    'dataLinks': ('dataAsset', 'data', {'dataEntities': 'data-entity'}),
+    'customerLinks': ('customer', 'customer', {'stakeholders': 'stakeholder'}),
+}
+
+
+class UnifiedArchitecture:
+    def __init__(self, directory, docs_root):
+        self.dir = Path(directory)
         self.id = self.dir.name
-        self.docs_root = Path(docs_root)
+        self.docs = Path(docs_root) / self.id
         self.errors = []
         self.warnings = []
         self.config = {}
-        self.product = None
-        self.portfolio = None
+        self.views = []      # in the order of architecture.json
+        self.items = {key: [] for key in PRODUCT_KINDS.values()}  # product-view items of all product views
+        self.product_refs = {}   # ref -> kind
+        self.elements = {}   # ref -> element, of all portfolio views
         self.links = {}
+        self.rules = dict(DEFAULT_RULES)
         self.evidence = {'sources': [], 'fragments': []}
-        self.sites = {}
         self.media = {}
 
     def error(self, where, message):
@@ -152,110 +172,131 @@ class Atlas:
 
     def load(self):
         try:
-            self.config = read_json(self.dir / 'atlas.json')
+            self.config = read_json(self.dir / 'architecture.json')
         except (OSError, json.JSONDecodeError) as problem:
-            self.error('atlas.json', str(problem))
+            self.error('architecture.json', str(problem))
             return self
-        project_root = self.dir.parents[2]
-        views = self.config.get('views', {})
-        product, portfolio = views.get('product', {}), views.get('portfolio', {})
-        product_project = (project_root / product.get('project', '')).resolve()
-        portfolio_project = (project_root / portfolio.get('project', '')).resolve()
-        atlas_docs = self.docs_root / self.id
-        try:
-            self.product = load_product_view(product_project, product.get('domain', ''))
-            product_docs = product_project / 'docs' / product.get('domain', '')
-            self.sites['product'] = os.path.relpath(product_docs, atlas_docs) + '/'
-            self.media['product'] = product_docs / 'start/media/domain-overview.jpg'
-            if not product_docs.is_dir():
-                self.warn('atlas.json views.product', f'Productscape site not built at {product_docs}; links into it will not resolve')
-        except FileNotFoundError as problem:
-            self.error('atlas.json views.product', str(problem))
-        try:
-            portfolio_docs = portfolio_project / 'docs' / portfolio.get('architecture', '')
-            self.portfolio = load_portfolio_view(portfolio_docs)
-            self.sites['portfolio'] = os.path.relpath(portfolio_docs, atlas_docs) + '/'
-            self.media['portfolio'] = portfolio_docs / 'media/overview.jpg'
-        except (FileNotFoundError, ValueError, KeyError, IndexError) as problem:
-            self.error('atlas.json views.portfolio', str(problem))
+        self.load_views()
         if self.errors:
             return self
         self.load_links()
         self.load_evidence()
         return self
 
+    # ---------- views ----------
+
+    def load_views(self):
+        views = self.config.get('views')
+        if not isinstance(views, list) or len(views) < 2 or not all(isinstance(v, dict) for v in views):
+            self.error('architecture.json', 'views must be a list of at least two views, each with id, type and project')
+            return
+        project_root = self.dir.parents[2]
+        ids, sources = set(), set()
+        for index, view in enumerate(views):
+            where = f'architecture.json views[{index}]'
+            view_id, kind = view.get('id'), view.get('type')
+            if not isinstance(view_id, str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', view_id):
+                self.error(where, f'id {view_id!r} must be a lowercase slug')
+                continue
+            if view_id in ids:
+                self.error(where, f'duplicate view id {view_id!r}')
+                continue
+            ids.add(view_id)
+            if kind not in VIEW_TYPES:
+                self.error(where, f'type must be one of {VIEW_TYPES}')
+                continue
+            path = view.get('domain' if kind == 'product' else 'architecture')
+            if not view.get('project') or not path:
+                self.error(where, f'a {kind} view needs project and {"domain" if kind == "product" else "architecture"}')
+                continue
+            project = (project_root / view['project']).resolve()
+            if (project, path) in sources:
+                self.error(where, f'{path} is already used by another view')
+                continue
+            sources.add((project, path))
+            site = project / 'docs' / path
+            try:
+                loaded = load_product_view(project, path, view_id) if kind == 'product' else load_portfolio_view(site, view_id)
+            except (FileNotFoundError, ValueError, KeyError, IndexError) as problem:
+                self.error(where, str(problem))
+                continue
+            if kind == 'product':
+                for item_kind, key in PRODUCT_KINDS.items():
+                    self.items[key] += loaded[key]
+                    self.product_refs.update((item['ref'], item_kind) for item in loaded[key])
+                self.media[view_id] = site / 'start/media/domain-overview.jpg'
+                if not site.is_dir():
+                    self.warn(where, f'Productscape site not built at {site}; links into it will not resolve')
+            else:
+                self.elements.update(loaded['elements'])
+                self.media[view_id] = site / 'media/overview.jpg'
+            only = sum(v.get('type') == kind for v in views) == 1
+            self.views.append({'id': view_id, 'type': kind, 'name': loaded['name'], 'description': loaded['description'],
+                               'title': view.get('title') or (f'{kind.capitalize()} view' if only else loaded['name']),
+                               'scope': view.get('scope', ''), 'partialLinks': view.get('partialLinks') is True,
+                               'site': os.path.relpath(site, self.docs).replace(os.sep, '/') + '/',
+                               'typeNames': loaded.get('typeNames', {})})
+
     # ---------- reference checks ----------
 
-    def portfolio_ref(self, element_id, allowed, where):
-        element = self.portfolio['elements'].get(element_id)
-        if element is None:
-            self.error(where, f'unknown portfolio element {element_id!r}')
-        elif allowed and element['type'] not in allowed:
-            self.error(where, f'{element_id!r} is a {element["type"]}; expected {" or ".join(allowed)}')
-
-    def product_ref(self, kind, item_id, where):
-        key = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers'}[kind]
-        if item_id not in {item['id'] for item in self.product[key]}:
-            self.error(where, f'unknown product-view {kind} {item_id!r}')
-
-    def ids(self, item, field, allowed, where):
-        values = item.get(field, []) or []
-        if not isinstance(values, list):
-            self.error(where, f'{field} must be a list of IDs')
-            return
-        for index, value in enumerate(values):
-            self.portfolio_ref(value, allowed, f'{where}.{field}[{index}]')
-
-    def subject(self, subject, where):
-        if not isinstance(subject, str) or ':' not in subject:
-            self.error(where, f'subject {subject!r} must be portfolio:<id> or product:<kind>/<id>')
-            return
-        namespace, value = subject.split(':', 1)
-        if namespace == 'portfolio':
-            self.portfolio_ref(value, None, where)
-        elif namespace == 'product' and '/' in value and value.split('/', 1)[0] in PRODUCT_KINDS:
-            self.product_ref(*value.split('/', 1), where)
-        else:
-            self.error(where, f'subject {subject!r} must be portfolio:<id> or product:<{"|".join(PRODUCT_KINDS)}>/<id>')
+    def check_ref(self, ref, kind, where):
+        """kind is a product kind, a portfolio element type, or None for anything."""
+        actual = self.product_refs.get(ref) or (self.elements.get(ref) or {}).get('type') if isinstance(ref, str) else None
+        if actual is None:
+            view = ref.split(':', 1)[0] if isinstance(ref, str) and ':' in ref else None
+            known = [v['id'] for v in self.views]
+            if view not in known:
+                self.error(where, f'{ref!r} must start with a view id ({", ".join(known)}) and a colon')
+            else:
+                self.error(where, f'unknown reference {ref!r}')
+        elif kind and actual != kind:
+            self.error(where, f'{ref!r} is a {actual}; expected {kind}')
 
     # ---------- links ----------
 
     def load_links(self):
-        path = self.dir / 'links.json'
         try:
-            links = read_json(path)
+            links = read_json(self.dir / 'links.json')
         except (OSError, json.JSONDecodeError) as problem:
             self.error('links.json', str(problem))
             return
-        for i, item in enumerate(links.get('brickLinks', []) or []):
-            where = f'links.json brickLinks[{i}]'
-            self.product_ref('brick', item.get('brickId'), where + '.brickId')
-            self.ids(item, 'capabilityIds', ('capability',), where)
-            self.ids(item, 'applicationIds', ('application',), where)
-            if item.get('confidence', 'high') not in CONFIDENCE:
-                self.error(where, f'confidence must be one of {CONFIDENCE}')
-        for i, item in enumerate(links.get('productLinks', []) or []):
-            where = f'links.json productLinks[{i}]'
-            self.product_ref('product', item.get('productId'), where + '.productId')
-            self.ids(item, 'applicationIds', ('application',), where)
-            if item.get('ownerId'):
-                self.portfolio_ref(item['ownerId'], ('organization-unit',), where + '.ownerId')
-            if item.get('managementMode', 'product') not in MANAGEMENT_MODES:
-                self.error(where, f'managementMode must be one of {MANAGEMENT_MODES}')
-        for i, item in enumerate(links.get('dataLinks', []) or []):
-            where = f'links.json dataLinks[{i}]'
-            self.product_ref('data', item.get('dataAssetId'), where + '.dataAssetId')
-            self.ids(item, 'dataEntityIds', ('data-entity',), where)
-        for i, item in enumerate(links.get('customerLinks', []) or []):
-            where = f'links.json customerLinks[{i}]'
-            self.product_ref('customer', item.get('customerId'), where + '.customerId')
-            self.ids(item, 'stakeholderIds', ('stakeholder',), where)
-        linked = {item.get('brickId') for item in links.get('brickLinks', []) or []}
-        for brick in self.product['bricks']:
-            if brick['id'] not in linked:
-                self.warn('links.json', f'product brick {brick["id"]!r} is not linked to the portfolio view')
-        self.links = {key: links.get(key, []) or [] for key in ('brickLinks', 'productLinks', 'dataLinks', 'customerLinks')}
-        self.rules = dict(DEFAULT_RULES, **(links.get('rules') or {}))
+        for name, (source, source_kind, targets) in LINK_SHAPES.items():
+            self.links[name] = links.get(name, []) or []
+            seen = set()
+            for i, item in enumerate(self.links[name]):
+                where = f'links.json {name}[{i}]'
+                self.check_ref(item.get(source), source_kind, f'{where}.{source}')
+                # A brick may have several links, each with its own confidence; the others are one link per item.
+                if name != 'brickLinks' and item.get(source) in seen:
+                    self.error(where, f'{item.get(source)!r} already has a link; add the references there')
+                seen.add(item.get(source))
+                allowed = {source, 'confidence', 'note', *targets, *(('owner', 'managementMode') if name == 'productLinks' else ())}
+                for field in sorted(set(item) - allowed):
+                    self.error(where, f'unknown field {field!r}')
+                for field, kind in targets.items():
+                    values = item.get(field, []) or []
+                    if not isinstance(values, list):
+                        self.error(where, f'{field} must be a list of references')
+                        continue
+                    for j, value in enumerate(values):
+                        self.check_ref(value, kind, f'{where}.{field}[{j}]')
+                if item.get('confidence', 'high') not in CONFIDENCE:
+                    self.error(where, f'confidence must be one of {CONFIDENCE}')
+                if name == 'productLinks':
+                    if item.get('owner'):
+                        self.check_ref(item['owner'], 'organization-unit', f'{where}.owner')
+                    if item.get('managementMode', 'product') not in MANAGEMENT_MODES:
+                        self.error(where, f'managementMode must be one of {MANAGEMENT_MODES}')
+        self.rules.update(links.get('rules') or {})
+        # One warning per product view, so an architecture with many views stays readable.
+        linked = {item.get('brick') for item in self.links['brickLinks']}
+        if any(v['type'] == 'portfolio' for v in self.views):
+            for view in self.views:
+                bricks = [b for b in self.items['bricks'] if b['view'] == view['id']]
+                missing = [b['id'] for b in bricks if b['ref'] not in linked]
+                if missing and not view['partialLinks']:
+                    self.warn('links.json', f'{view["id"]}: {len(missing)} of {len(bricks)} bricks have no link to a portfolio view: '
+                                            + ', '.join(missing))
 
     # ---------- evidence ----------
 
@@ -279,19 +320,22 @@ class Atlas:
                     continue
                 seen.add(fragment['id'])
                 for j, subject in enumerate(fragment.get('subjects', []) or []):
-                    self.subject(subject, f'{where}.subjects[{j}]')
+                    self.check_ref(subject, None, f'{where}.subjects[{j}]')
+                team = fact_values(fragment).get('team')
+                if team:
+                    self.check_ref(team, 'organization-unit', f'{where} team')
                 self.evidence['fragments'].append(dict(fragment, source=path.name))
 
     # ---------- output ----------
 
     def payload(self):
-        return {'atlas': {'id': self.id, **{k: v for k, v in self.config.items() if k != 'views'}},
-                'sites': self.sites, 'product': self.product, 'portfolio': self.portfolio, 'links': self.links,
+        return {'architecture': {'id': self.id, **{k: v for k, v in self.config.items() if k != 'views'}},
+                'views': self.views, **self.items, 'elements': self.elements, 'links': self.links,
                 'rules': self.rules, 'evidence': self.evidence, 'reconciliation': reconcile(self)}
 
 
-def load_atlas(atlas_dir, docs_root):
-    return Atlas(atlas_dir, docs_root).load()
+def load_architecture(directory, docs_root):
+    return UnifiedArchitecture(directory, docs_root).load()
 
 
 # ---------------------------------------------------------------- reconciliation
@@ -308,10 +352,10 @@ def monthly_cost(facts):
     return 0
 
 
-def reconcile(atlas):
+def reconcile(architecture):
     """Observed facts per application, coverage, orphans, and findings where a view's claim
     and the evidence (or the two views) disagree. Each finding is a question for an owner."""
-    rules, elements = atlas.rules, atlas.portfolio['elements']
+    rules, elements = architecture.rules, architecture.elements
     name = lambda element_id: elements[element_id]['name'] if element_id in elements else element_id
     apps = [e for e in elements if elements[e]['type'] == 'application']
     observed = {app: {'monthlyCost': 0, 'commits90d': 0, 'repos': 0, 'p1Incidents90d': 0, 'seats': 0,
@@ -323,9 +367,9 @@ def reconcile(atlas):
         findings.append({'kind': kind, 'severity': severity, 'subject': subject, 'title': title, 'detail': detail,
                          'evidence': list(evidence)})
 
-    for fragment in atlas.evidence['fragments']:
+    for fragment in architecture.evidence['fragments']:
         facts = fact_values(fragment)
-        subjects = [s.split(':', 1)[1] for s in fragment.get('subjects', []) or [] if s.startswith('portfolio:')]
+        subjects = [s for s in fragment.get('subjects', []) or [] if s in elements]
         app_subjects = [s for s in subjects if s in observed]
         cost = monthly_cost(facts)
         commits = facts.get('commits90d') if isinstance(facts.get('commits90d'), int) else 0
@@ -353,7 +397,7 @@ def reconcile(atlas):
                 if team and team not in o['teams']:
                     o['teams'].append(team)
                 if team and props.get('ownerId') and team != props['ownerId']:
-                    finding('ownership', 'medium', 'portfolio:' + app, f'{fragment.get("title")} is built by another unit',
+                    finding('ownership', 'medium', app, f'{fragment.get("title")} is built by another unit',
                             f'The portfolio view says {name(props["ownerId"])} owns {name(app)}; '
                             f'the commits come from {name(team)}.', [fragment['id']])
                 for tech_id in subjects:
@@ -361,59 +405,60 @@ def reconcile(atlas):
                     status = tech and tech['props'].get('standardStatus')
                     if tech and tech['type'] == 'technology' and status in ('containment', 'retired') \
                             and commits >= rules['activeCommits90d']:
-                        finding('standards', 'medium', 'portfolio:' + app, f'Active development on {status} technology',
+                        finding('standards', 'medium', app, f'Active development on {status} technology',
                                 f'{fragment.get("title")} had {commits} commits in 90 days on {tech["name"]}, '
                                 f'a {status} standard.', [fragment['id']])
             if fragment.get('type') == 'aws-account-cost':
                 hosting = {elements[t]['props'].get('hosting') for t in props.get('technologyIds', []) or [] if t in elements}
                 if 'public-cloud' not in hosting:
-                    finding('hosting', 'medium', 'portfolio:' + app, 'Public-cloud spend on an application modelled off the cloud',
+                    finding('hosting', 'medium', app, 'Public-cloud spend on an application modelled off the cloud',
                             f'{fragment.get("title")} costs about EUR {cost:,.0f} a month, but no public-cloud technology '
                             f'is modelled for {name(app)}.', [fragment['id']])
             trend = facts.get('costTrend3m')
             if isinstance(trend, (int, float)) and trend > rules['costRisingPercent'] and props.get('time') in ('eliminate', 'migrate'):
-                finding('cost', 'high', 'portfolio:' + app, f'Cost rising on an application marked {props["time"]}',
+                finding('cost', 'high', app, f'Cost rising on an application marked {props["time"]}',
                         f'{fragment.get("title")} grew {trend}% in three months.', [fragment['id']])
 
+    # A portfolio view nobody collected evidence for has nothing missing, application by application.
+    evidenced = {elements[app]['view'] for app in apps if observed[app]['fragments']}
     for app in apps:
         props, o = elements[app]['props'], observed[app]
         o['monthlyCost'] = round(o['monthlyCost'])
-        if props.get('lifecycle') not in ('planned', 'retired') and not o['fragments']:
-            finding('footprint', 'low', 'portfolio:' + app, 'No observed footprint',
+        if elements[app]['view'] in evidenced and props.get('lifecycle') not in ('planned', 'retired') and not o['fragments']:
+            finding('footprint', 'low', app, 'No observed footprint',
                     'No cost, code, licence or incident evidence points at this application; '
                     'it may be missing from the evidence, or no longer exist.')
         retiring = props.get('time') == 'eliminate' or (props.get('retiredIn') and props.get('lifecycle') == 'phasing-out')
         if retiring and o['commits90d'] >= rules['activeCommits90d']:
-            finding('lifecycle', 'high', 'portfolio:' + app, 'Active development on a retiring application',
+            finding('lifecycle', 'high', app, 'Active development on a retiring application',
                     f'{o["commits90d"]} commits in 90 days, while the portfolio view marks it {props.get("time")} '
                     f'(retires in {name(props.get("retiredIn", "?"))}).', o['fragments'])
         if o['p1Incidents90d'] >= rules['highP1Incidents90d']:
-            finding('health', 'high' if props.get('time') == 'invest' else 'medium', 'portfolio:' + app, 'Unhealthy application',
+            finding('health', 'high' if props.get('time') == 'invest' else 'medium', app, 'Unhealthy application',
                     f'{o["p1Incidents90d"]} P1 incidents in 90 days; rated {props.get("time")} '
                     f'with technical fit {props.get("technicalFit", "?")}/5.', o['fragments'])
         if o['seats'] and o['activeUsers90d'] / o['seats'] < rules['lowLicenceUtilisation']:
-            finding('licence', 'low', 'portfolio:' + app, 'Low licence utilisation',
+            finding('licence', 'low', app, 'Low licence utilisation',
                     f'{o["activeUsers90d"]:,} of {o["seats"]:,} seats active in 90 days '
                     f'({o["activeUsers90d"] / o["seats"]:.0%}).', o['fragments'])
 
-    # The two views against each other; no evidence needed.
-    bricks = {b['id']: b for b in atlas.product['bricks']}
-    for link in atlas.links['brickLinks']:
-        brick = bricks.get(link.get('brickId'))
-        if not brick:
-            continue
-        live = [a for a in link.get('applicationIds', []) if a in elements and elements[a]['props'].get('lifecycle') != 'retired']
+    # Product views against portfolio views; no evidence needed.
+    for brick in architecture.items['bricks']:
+        links = [link for link in architecture.links['brickLinks'] if link.get('brick') == brick['ref']]
+        behind = dict.fromkeys(a for link in links for a in link.get('applications', []) or [])
+        live = [a for a in behind if a in elements and elements[a]['props'].get('lifecycle') != 'retired']
         if brick.get('status') == 'invest' and live and all(elements[a]['props'].get('time') in ('tolerate', 'eliminate') for a in live):
-            finding('alignment', 'high', 'product:brick/' + brick['id'], 'Product invests, portfolio does not',
+            finding('alignment', 'high', brick['ref'], 'Product invests, portfolio does not',
                     f'The product view marks {brick["name"]} invest; every application behind it is rated tolerate or eliminate.')
         retiring = [a for a in live if elements[a]['props'].get('time') == 'eliminate']
         if retiring:
-            finding('alignment', 'medium', 'product:brick/' + brick['id'], 'Brick runs partly on systems being eliminated',
+            finding('alignment', 'medium', brick['ref'], 'Brick runs partly on systems being eliminated',
                     f'{brick["name"]} depends on {", ".join(name(a) for a in retiring)}; '
                     'the product roadmap has to absorb the migration.')
-        if link.get('confidence') == 'low':
-            finding('mapping', 'low', 'product:brick/' + brick['id'], 'Low-confidence link',
-                    link.get('note') or 'The link between this brick and the portfolio needs review.')
+        for link in links:
+            if link.get('confidence') == 'low':
+                finding('mapping', 'low', brick['ref'], 'Low-confidence link',
+                        link.get('note') or 'The link between this brick and the portfolio needs review.')
 
     rank = {'high': 0, 'medium': 1, 'low': 2}
     findings.sort(key=lambda f: (rank[f['severity']], f['kind'], f['subject']))

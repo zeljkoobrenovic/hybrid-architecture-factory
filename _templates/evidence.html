@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Evidence (${atlas_name} atlas)</title>
+    <title>Evidence (${name} unified architecture)</title>
     ${style}
     <style>
         .meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 8px; }
@@ -48,13 +48,13 @@
     </div>
     <section class="panel" id="panel_checks">
         <div class="meters" id="meters"></div>
-        <p class="lead">Rules compare each view's claims with the evidence (lifecycle, cost, standards, hosting, ownership, health, licences, footprint) and the two views with each other (product status against TIME ratings). Each finding is a question for an owner, not a verdict.</p>
+        <p class="lead">Rules compare each view's claims with the evidence (lifecycle, cost, standards, hosting, ownership, health, licences, footprint) and product views with portfolio views (product status against TIME ratings). Each finding is a question for an owner, not a verdict.</p>
         <div class="toolbar"><div class="segmented" id="sev"></div><input type="search" id="fq" placeholder="Filter findings..."></div>
         <div class="kinds" id="kinds"></div>
         <div class="grid" style="--min: 460px" id="findings"></div>
     </section>
     <section class="panel" id="panel_sources" hidden>
-        <p class="lead">Where the evidence comes from. Collectors run outside the atlas; a build only reads what they wrote.</p>
+        <p class="lead">Where the evidence comes from. Collectors run outside this project; a build only reads what they wrote.</p>
         <div class="grid" style="--min: 330px" id="sources"></div>
     </section>
     <section class="panel" id="panel_records" hidden>
@@ -63,19 +63,19 @@
         <div class="grid" style="--min: 330px" id="records"></div>
     </section>
     <section class="panel" id="panel_unmapped" hidden>
-        <p class="lead">Cost and code that point at nothing in either view: shadow IT, leftovers of past projects, or gaps in the models. Each one needs an owner, or a decision to stop it.</p>
+        <p class="lead">Cost and code that point at nothing in any view: shadow IT, leftovers of past projects, or gaps in the models. Each one needs an owner, or a decision to stop it.</p>
         <div id="unmapped"></div>
     </section>
     <div id="footer"></div>
 </div>
-<script src="${root}atlas.js"></script>
+<script src="${root}architecture.js"></script>
 ${script}
 <script>
     const D = A.D, R = D.reconciliation, E = D.evidence;
     A.nav('evidence');
     const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
     A.hero({view: 'evidence', badge: 'Reality check', title: 'Evidence',
-        subtitle: 'What is observed (cost, code activity, incidents, licences, head count), pointed at items in the product view and the portfolio view, and where it contradicts them.',
+        subtitle: 'What is observed (cost, code activity, incidents, licences, head count), pointed at items in the product and portfolio views, and where it contradicts them.',
         stats: [[E.fragments.length, 'records'], [E.sources.length, 'sources'], [R.findings.length, 'findings'], [R.findings.filter(f => f.severity === 'high').length, 'high'], [R.orphans.length, 'unmapped']]});
     if (E.sources.some(s => s.synthetic)) A.setText('synthetic', '<div class="note-box"><b>Synthetic evidence.</b> Every number on this page is invented for illustration.</div>');
 
@@ -85,26 +85,27 @@ ${script}
         `<div class="bar"><i style="width:${pct(mapped, total)}%"></i></div><div class="small muted" style="margin-top:6px">${fmt(mapped)} of ${fmt(total)} ${what}</div></div>`;
     A.setText('meters', meter('Run cost explained', C.cost.mapped, C.cost.total, A.money, 'a month points at a modelled application') +
         meter('Code changes explained', C.commits.mapped, C.commits.total, v => v.toLocaleString('en-US'), 'commits (90 days) point at a modelled application') +
-        meter('Records linked', C.fragments.mapped, C.fragments.total, String, 'records point at something in either view'));
+        meter('Records linked', C.fragments.mapped, C.fragments.total, String, 'records point at something in a view'));
     const KIND = {lifecycle: 'Retiring yet actively developed', cost: 'Cost rising on retiring systems', health: 'Unhealthy applications',
         standards: 'Development on containment standards', hosting: 'Hosting differs from the model', ownership: 'Built by another unit',
         alignment: 'Product and portfolio views disagree', licence: 'Low licence utilisation', footprint: 'No observed footprint', mapping: 'Links to review'};
     const SEV = {high: '#dc2626', medium: '#d97706', low: '#94a3b8'};
-    const brickLinkFor = id => D.links.brickLinks.find(l => l.brickId === id) || {};
-    const bricksBehind = app => D.links.brickLinks.filter(l => (l.applicationIds || []).includes(app)).map(l => l.brickId);
+    const unique = list => [...new Set(list)];
+    const appsBehind = brick => unique(D.links.brickLinks.filter(l => l.brick === brick).flatMap(l => l.applications || []));
+    const bricksBehind = app => unique(D.links.brickLinks.filter(l => (l.applications || []).includes(app)).map(l => l.brick));
     function threeColumns(subject) {
         const col = (view, title, body) => `<div style="--c:${A.VIEW[view].hex}"><h5>${title}</h5>${body}</div>`;
-        if (subject.startsWith('product:')) {
-            const id = subject.split('/')[1], link = brickLinkFor(id), item = A.productItem('brick', id) || {};
-            const apps = link.applicationIds || [];
+        const item = A.productItem(subject);
+        if (item) {
+            const apps = appsBehind(subject);
             const obs = apps.reduce((t, a) => { const o = A.observed(a) || {}; return {cost: t.cost + (o.monthlyCost || 0), commits: t.commits + (o.commits90d || 0)}; }, {cost: 0, commits: 0});
             return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status))}` +
-                col('portfolio', 'Portfolio view', apps.map(a => A.pc(a) + A.pill('time', A.P[a].props.time)).join(' ')) +
+                col('portfolio', 'Portfolio view', apps.map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')) +
                 col('evidence', 'Observed', `${A.compact(obs.cost)} / month · ${obs.commits} commits`) + '</div>';
         }
-        const id = subject.split(':')[1], e = A.P[id] || {props: {}}, o = A.observed(id);
-        return `<div class="three">${col('product', 'Product view', bricksBehind(id).map(b => A.chip('product:brick/' + b)).join('') || '<span class="muted">behind no brick</span>')}` +
-            col('portfolio', 'Portfolio view', A.pc(id) + ' ' + A.pill('time', e.props.time) + A.pill('lifecycle', e.props.lifecycle)) +
+        const e = A.P[subject] || {props: {}}, o = A.observed(subject);
+        return `<div class="three">${col('product', 'Product view', bricksBehind(subject).map(b => A.chip(b)).join('') || '<span class="muted">behind no brick</span>')}` +
+            col('portfolio', 'Portfolio view', A.chip(subject) + ' ' + A.pill('time', e.props.time) + A.pill('lifecycle', e.props.lifecycle)) +
             col('evidence', 'Observed', o ? `${A.money(o.monthlyCost)} / month · ${o.commits90d} commits · ${o.p1Incidents90d} P1` : '<span class="muted">nothing</span>') + '</div>';
     }
     let severity = 'all', kind = '';
@@ -160,7 +161,7 @@ ${script}
     // ---------- records ----------
     let source = 'all';
     const drawSources = () => A.setText('src', ['all', ...E.sources.map(s => s.file)].map(f => `<button data-s="${A.esc(f)}" class="${f === source ? 'on' : ''}">${A.esc(f.replace('.json', ''))}</button>`).join(''));
-    const factHtml = f => (f.facts || []).map(x => `<span>${A.esc(x.label)} <b>${typeof x.value === 'number' ? (x.unit === 'EUR' ? A.money(x.value) : x.value.toLocaleString('en-US') + (x.unit ? ' ' + A.esc(x.unit) : '')) : A.esc(x.value)}</b></span>`).join('');
+    const factHtml = f => (f.facts || []).map(x => `<span>${A.esc(x.label)} <b>${typeof x.value === 'number' ? (x.unit === 'EUR' ? A.money(x.value) : x.value.toLocaleString('en-US') + (x.unit ? ' ' + A.esc(x.unit) : '')) : A.esc(x.key === 'team' && A.item(x.value) ? A.item(x.value).name : x.value)}</b></span>`).join('');
     function drawRecords() {
         const q = document.getElementById('rq').value.trim().toLowerCase();
         const list = E.fragments.filter(f => (source === 'all' || f.source === source) && (!q || JSON.stringify(f).toLowerCase().includes(q)));

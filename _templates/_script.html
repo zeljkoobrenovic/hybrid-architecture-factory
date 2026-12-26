@@ -1,38 +1,34 @@
 <script>
-    /* Shared atlas helpers. Reads window.ORG_ATLAS (atlas.js). ROOT is the path from this
-       page to the atlas folder; the two views are linked through D.sites. */
+    /* Shared helpers. Reads window.UNIFIED_ARCHITECTURE (architecture.js). ROOT is the path from
+       this page to the architecture folder. Every ref starts with its view id: "<view>:<rest>". */
     const A = (() => {
-        const D = window.ORG_ATLAS;
+        const D = window.UNIFIED_ARCHITECTURE;
         const ROOT = '${root}';
         const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
         const KEYS = {product: 'products', brick: 'bricks', data: 'dataAssets', customer: 'customers'};
         const LABEL = {product: 'Product', brick: 'Product brick', data: 'Data asset', customer: 'Customer'};
+        const views = Object.fromEntries(D.views.map(v => [v.id, v]));
+        const viewsOf = type => D.views.filter(v => v.type === type);
+        const viewOf = ref => views[String(ref).split(':')[0]];
+        const several = type => viewsOf(type).length > 1;
         const productIndex = {};
-        Object.entries(KEYS).forEach(([kind, key]) => (D.product[key] || []).forEach(item => productIndex[kind + '/' + item.id] = {...item, kind}));
-        const P = D.portfolio.elements;
-        const ofType = type => Object.values(P).filter(e => e.type === type);
-        const productItem = (kind, id) => productIndex[kind + '/' + id];
-        /* siteUrl points straight into a site; viewUrl shows that page under the atlas nav (product/ or portfolio/ frame page). */
-        const siteUrl = (view, page) => ROOT + D.sites[view] + page;
-        const viewUrl = (view, page = 'start/index.html') => ROOT + view + '/index.html#' + page;
-        const productUrl = (kind, id) => productItem(kind, id) ? viewUrl('product', productItem(kind, id).page) : '';
-        const portfolioUrl = id => P[id] ? viewUrl('portfolio', P[id].page) : '';
+        Object.entries(KEYS).forEach(([kind, key]) => D[key].forEach(item => productIndex[item.ref] = {...item, kind}));
+        const P = D.elements;
+        const ofType = (type, view) => Object.values(P).filter(e => e.type === type && (!view || e.view === view));
+        const productItem = ref => productIndex[ref];
+        const item = ref => productIndex[ref] || P[ref];
+        const typeName = ref => productIndex[ref] ? LABEL[productIndex[ref].kind] : P[ref] ? viewOf(ref).typeNames[P[ref].type] : 'Item';
+        /* siteUrl points straight into a view's site; viewUrl shows that page under the nav (views/<id>/ frame page). */
+        const siteUrl = (view, page) => ROOT + views[view].site + page;
+        const viewUrl = (view, page = 'start/index.html') => ROOT + 'views/' + view + '/index.html#' + page;
+        const url = ref => item(ref) ? viewUrl(viewOf(ref).id, item(ref).page) : '';
 
+        /* The view's title is added only when there are several views of that type. */
         function chip(ref, label) {
-            const [namespace, rest] = String(ref).split(':');
-            if (namespace === 'product') {
-                const [kind, id] = rest.split('/');
-                const item = productItem(kind, id);
-                const text = esc(label || (item ? item.name : id));
-                const title = esc((LABEL[kind] || kind) + ' in the product view');
-                return item ? `<a class="chip product" href="${productUrl(kind, id)}" title="${title}">${text}</a>` : `<span class="chip product">${text}</span>`;
-            }
-            const element = P[rest];
-            const text = esc(label || (element ? element.name : rest));
-            const title = esc((element ? D.portfolio.typeNames[element.type] : 'Element') + ' in the portfolio view');
-            return element ? `<a class="chip portfolio" href="${portfolioUrl(rest)}" title="${title}">${text}</a>` : `<span class="chip portfolio">${text}</span>`;
+            const found = item(ref), view = viewOf(ref), type = view ? view.type : 'product';
+            const text = esc(label || (found ? found.name : ref)) + (view && several(type) ? `<small>${esc(view.title)}</small>` : '');
+            return found ? `<a class="chip ${type}" href="${esc(url(ref))}" title="${esc(typeName(ref) + ' in ' + view.title)}">${text}</a>` : `<span class="chip ${type}">${text}</span>`;
         }
-        const pc = id => chip('portfolio:' + id);
         const COLORS = {
             time: {invest: '#16a34a', tolerate: '#d97706', migrate: '#2563eb', eliminate: '#dc2626'},
             status: {invest: '#16a34a', sustaining: '#2563eb', divest: '#dc2626'},
@@ -46,7 +42,7 @@
         const setText = (id, html) => { const node = document.getElementById(id); if (node) node.innerHTML = html; };
 
         const ICONS = {
-            atlas: '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.6 2.6 3.9 5.8 3.9 9.5s-1.3 6.9-3.9 9.5M12 2.5C9.4 5.1 8.1 8.3 8.1 12s1.3 6.9 3.9 9.5"/>',
+            unified: '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.6 2.6 3.9 5.8 3.9 9.5s-1.3 6.9-3.9 9.5M12 2.5C9.4 5.1 8.1 8.3 8.1 12s1.3 6.9 3.9 9.5"/>',
             product: '<path d="M12 2.8l8 4.4v9.6l-8 4.4-8-4.4V7.2z"/><path d="M4 7.2l8 4.4 8-4.4M12 11.6v9.6"/>',
             portfolio: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.2"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.2"/><rect x="3" y="13" width="7.5" height="7.5" rx="1.2"/><rect x="13.5" y="13" width="7.5" height="7.5" rx="1.2"/>',
             links: '<circle cx="5" cy="6" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="12" r="2.2"/><path d="M7 7l3.3 3.6M7 17l3.3-3.6M17 7l-3.3 3.6M17 17l-3.3-3.6"/>',
@@ -54,19 +50,28 @@
         };
         const icon = (name, color = '#111827', width = 1.5) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
         const VIEW = {
-            product: {title: 'Product view', color: 'var(--product)', hex: '#7c3aed'},
-            portfolio: {title: 'Portfolio view', color: 'var(--portfolio)', hex: '#1d4ed8'},
+            product: {title: 'Product views', color: 'var(--product)', hex: '#7c3aed'},
+            portfolio: {title: 'Portfolio views', color: 'var(--portfolio)', hex: '#1d4ed8'},
             links: {title: 'Links', color: 'var(--links)', hex: '#0f766e'},
             evidence: {title: 'Evidence', color: 'var(--evidence)', hex: '#b45309'},
         };
 
+        /* active: 'home', 'links', 'evidence' or a view id. Several views of one type share a menu. */
         function nav(active) {
-            const item = (view, href) => `<a class="view${view === active ? ' active' : ''}" href="${href}" style="--c:${VIEW[view].color}"><i></i>${VIEW[view].title}</a>`;
-            setText('nav', `<nav class="atlas-nav" aria-label="Atlas views"><a class="brand" href="${ROOT}index.html">${icon('atlas')}<span>${esc(D.atlas.name)} atlas</span></a>` +
+            const link = (on, href, color, title) => `<a class="view${on ? ' active' : ''}" href="${esc(href)}" style="--c:${color}"><i></i>${esc(title)}</a>`;
+            const group = type => {
+                const list = viewsOf(type), color = VIEW[type].color;
+                const links = list.map(v => link(v.id === active, viewUrl(v.id), color, v.title)).join('');
+                const current = list.find(v => v.id === active);
+                return list.length < 2 ? links : `<details class="menu"><summary class="view${current ? ' active' : ''}" style="--c:${color}"><i></i>${esc(current ? current.title : VIEW[type].title)} <b>${list.length}</b></summary><div>${links}</div></details>`;
+            };
+            setText('nav', `<nav class="ua-nav" aria-label="Views"><a class="brand" href="${ROOT}index.html">${icon('unified')}<span>${esc(D.architecture.name)}</span></a>` +
                 `<a class="view${active === 'home' ? ' active' : ''}" href="${ROOT}index.html">Home</a><span class="sep"></span>` +
-                item('product', viewUrl('product')) + item('portfolio', viewUrl('portfolio')) +
-                item('links', ROOT + 'links/index.html') + item('evidence', ROOT + 'evidence/index.html') +
+                group('product') + group('portfolio') +
+                ['links', 'evidence'].map(v => link(v === active, ROOT + v + '/index.html', VIEW[v].color, VIEW[v].title)).join('') +
                 '<span class="nav-extra" id="nav_extra"></span></nav>');
+            const menus = [...document.querySelectorAll('.ua-nav details')];
+            document.addEventListener('click', event => menus.forEach(m => { if (!m.contains(event.target)) m.open = false; }));
         }
         function hero({view, badge, title, subtitle, stats}) {
             setText('hero', `<div class="hero-icon">${icon(view, VIEW[view] ? VIEW[view].hex : '#111827')}</div><div><span class="badge">${esc(badge)}</span>` +
@@ -83,16 +88,16 @@
                     document.getElementById('panel_' + b.dataset.tab).hidden = b.dataset.tab !== name;
                 });
                 if (push) history.replaceState(null, '', '#' + name);
-                window.dispatchEvent(new CustomEvent('atlas-tab', {detail: name}));
+                window.dispatchEvent(new CustomEvent('ua-tab', {detail: name}));
             }
             bar.addEventListener('click', event => { const b = event.target.closest('button[data-tab]'); if (b) open(b.dataset.tab); });
             window.addEventListener('hashchange', () => open(location.hash.slice(1), false));
             open(location.hash.slice(1) || initial, false);
             return open;
         }
-        const footer = () => setText('footer', `<div class="footer">${esc(D.atlas.disclaimer || '')}<br>Product view: ${esc(D.product.name)} (Productscape). Portfolio view: ${esc(D.portfolio.name)} (ea-factory). Built with orgatlas.py.</div>`);
+        const footer = () => setText('footer', `<div class="footer">${esc(D.architecture.disclaimer || '')}<br>${D.views.map(v => `${esc(v.title)}: ${esc(v.name)} (${v.type === 'product' ? 'Productscape' : 'ea-factory'})`).join(' · ')}. Built with unified-architecture-factory.</div>`);
 
-        return {D, ROOT, P, esc, ofType, productItem, productUrl, portfolioUrl, siteUrl, viewUrl, chip, pc, pill, money, compact, observed,
-            setText, icon, VIEW, nav, hero, tabs, footer, LABEL};
+        return {D, ROOT, P, views, viewsOf, viewOf, several, esc, ofType, item, productItem, typeName, url, siteUrl, viewUrl, chip, pill, money, compact, observed,
+            setText, icon, VIEW, nav, hero, tabs, footer};
     })();
 </script>

@@ -3,22 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${atlas_name} atlas</title>
+    <title>${name} unified architecture</title>
     ${style}
     <style>
-        /* The product and portfolio views are whole sites of their own; this page keeps the atlas
+        /* Each view is a whole site of its own; this page keeps the shared
            nav on top and shows the site underneath. The hash holds the site page (#start/index.html). */
         html, body { height: 100%; }
         body { display: flex; flex-direction: column; overflow: hidden; }
         .frame-head { padding: 0 28px; background: var(--bg); flex: none; }
-        .frame-head .atlas-nav { max-width: none; }
+        .frame-head .ua-nav { max-width: none; }
         iframe.view-frame { flex: 1 1 auto; width: 100%; border: 0; display: block; background: #fff; }
     </style>
 </head>
 <body>
 <div class="frame-head"><div id="nav"></div></div>
 <iframe class="view-frame" id="frame" title="View"></iframe>
-<script src="${root}atlas.js"></script>
+<script src="${root}architecture.js"></script>
 ${script}
 <script>
     const VIEW = '${frame_view}';
@@ -32,7 +32,7 @@ ${script}
     let current = null;
 
     function setExtra(href) {
-        A.setText('nav_extra', `<a href="${A.esc(href)}" target="_top" title="Leave the atlas and open this page on its own">Open on its own ↗</a>`);
+        A.setText('nav_extra', `<a href="${A.esc(href)}" target="_top" title="Leave the unified architecture and open this page on its own">Open on its own ↗</a>`);
     }
     function show(page) {
         page = safe(decodeURIComponent(page || ''));
@@ -43,10 +43,10 @@ ${script}
     }
     frame.addEventListener('load', () => {
         // Follow navigation inside the site so the address bar stays a deep link. Browsers block
-        // reading the frame's location on file://; the atlas then just keeps the first page.
+        // reading the frame's location on file://; this page then just keeps the first page.
         try {
             const href = frame.contentWindow.location.href;
-            document.title = (frame.contentDocument.title || A.VIEW[VIEW].title) + ' (' + D.atlas.name + ' atlas)';
+            document.title = (frame.contentDocument.title || A.views[VIEW].title) + ' (' + D.architecture.name + ')';
             setExtra(href);
             if (href.startsWith(baseAbs)) {
                 current = href.slice(baseAbs.length);
@@ -55,7 +55,7 @@ ${script}
         } catch (error) { /* cross-origin frame: nothing to follow */ }
     });
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
-    document.title = A.VIEW[VIEW].title + ' (' + D.atlas.name + ' atlas)';
+    document.title = A.views[VIEW].title + ' (' + D.architecture.name + ')';
     show(location.hash.slice(1));
 </script>
 </body>

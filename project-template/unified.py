@@ -18,7 +18,7 @@ def main():
         toolkit = PROJECT / toolkit
     toolkit = toolkit.resolve()
     entry = toolkit / 'unified.py'
-    if not entry.is_file() or not (toolkit / '_wiring/atlas_model.py').is_file():
+    if not entry.is_file() or not (toolkit / '_wiring/unified_model.py').is_file():
         raise ValueError(f'unified-architecture-factory toolkit not found at {toolkit}. Clone unified-architecture-factory beside this repository, '
                          'or set UNIFIED_HOME to its checkout path.')
     if entry == Path(__file__).resolve():

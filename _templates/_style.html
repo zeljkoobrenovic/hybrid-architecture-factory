@@ -21,16 +21,28 @@
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
 
     /* ---------- top navigation ---------- */
-    .atlas-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-    .atlas-nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-right: 14px; }
-    .atlas-nav .brand svg { width: 26px; height: 26px; }
-    .atlas-nav a.view { color: var(--muted); padding: 5px 11px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-    .atlas-nav a.view i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: inline-block; }
-    .atlas-nav a.view:hover { background: var(--surface); color: var(--ink); }
-    .atlas-nav a.view.active { background: var(--highlight); color: var(--accent-ink); font-weight: 600; }
-    .atlas-nav .nav-extra { margin-left: auto; font-size: 12.5px; color: var(--muted); }
-    .atlas-nav .nav-extra a:hover { color: var(--ink); }
-    .atlas-nav .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+    .ua-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+    .ua-nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-right: 14px; }
+    .ua-nav .brand svg { width: 26px; height: 26px; }
+    .ua-nav a.view { color: var(--muted); padding: 5px 11px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .ua-nav a.view i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: inline-block; }
+    .ua-nav a.view:hover { background: var(--surface); color: var(--ink); }
+    .ua-nav a.view.active { background: var(--highlight); color: var(--accent-ink); font-weight: 600; }
+    .ua-nav .nav-extra { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+    .ua-nav .nav-extra a:hover { color: var(--ink); }
+    .ua-nav details.menu { position: relative; }
+    .ua-nav summary.view { color: var(--muted); padding: 5px 11px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; list-style: none; }
+    .ua-nav summary.view::-webkit-details-marker { display: none; }
+    .ua-nav summary.view::after { content: '\25BE'; }
+    .ua-nav summary.view i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+    .ua-nav summary.view b { font-weight: 500; font-size: 12px; }
+    .ua-nav summary.view:hover { background: var(--surface); color: var(--ink); }
+    .ua-nav summary.view.active { background: var(--highlight); color: var(--accent-ink); font-weight: 600; }
+    .ua-nav .menu > div { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 240px; max-height: 70vh; overflow: auto; padding: 6px; background: #fff;
+        border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-hover); }
+    .ua-nav .menu > div a.view { display: flex; }
+    .chip small { color: var(--muted); font-size: 11px; padding-left: 5px; border-left: 1px solid var(--edge); }
+    .ua-nav .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
 
     /* ---------- hero ---------- */
     .hero { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 22px; align-items: start; padding: 26px 0 14px; }

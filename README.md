@@ -1,7 +1,7 @@
 # Unified architecture factory
 
-A toolkit for unified architecture: it links a product-centric view and a
-portfolio-centric view of one organisation and checks both against evidence. It holds
+A toolkit for unified architecture: it links product-centric and
+portfolio-centric views of an organisation and checks them against evidence. It holds
 the page templates, the generator and the project template. Python 3.10+ standard library only.
 
 | Way of working | Toolkit | Examples |
@@ -12,46 +12,56 @@ the page templates, the generator and the project template. Python 3.10+ standar
 
 The first two work on their own and know nothing about this one.
 
-An atlas currently links exactly one product view and one portfolio view.
+## What it shows
 
-An organisation atlas shows one organisation through four views:
+A unified architecture has **two or more views, in any mix**: several product views, several
+portfolio views, or only one type.
 
-| View | Centred on | Where it comes from |
+| Part | Centred on | Where it comes from |
 | --- | --- | --- |
-| **Product view** | customers, products and the product bricks they are built from | a Productscape domain (`productscape-examples`) |
-| **Portfolio view** | capabilities, the application portfolio, standards, roadmap and governance | an ea-factory architecture (`ea-examples`) |
-| **Links** | how products and bricks map onto capabilities and applications, data assets onto data entities, customers onto stakeholders | authored in the atlas, in `links.json` |
-| **Evidence** | what is observed (cost, code activity, incidents, licences, head count), and where it contradicts either view | collected outside, stored in the atlas's `evidence/` |
+| **Product views** | customers, products and the product bricks they are built from | Productscape domains |
+| **Portfolio views** | capabilities, the application portfolio, standards, roadmap and governance | ea-factory architectures |
+| **Links** | how products and bricks map onto capabilities and applications, data assets onto data entities, customers onto stakeholders | authored in `links.json` |
+| **Evidence** | what is observed (cost, code activity, incidents, licences, head count), and where it contradicts a view | collected outside, stored in `evidence/` |
 
-The product and portfolio views stay independent: each has its own project, toolkit and
-site, and neither knows about the atlas. The atlas only reads what they publish, adds the
-links and the evidence, and generates one home page plus a page per view. All pages share
-the atlas nav at the top. The Product and Portfolio pages (`product/`, `portfolio/`) show the
-sibling site underneath that nav in a frame, and the hash names the site page, for example
-`portfolio/index.html#elements/app-tmo-bss.html`. Chips on the Links and Evidence pages
-link through those frame pages, and "Open on its own" leaves the atlas.
+Links currently go from product views to portfolio views. Links between two product views or
+two portfolio views are not supported yet.
+
+Add a product view per product domain with its own customers and teams. Add a portfolio view
+only where governance is separate, with its own owner and decision rights (a group and a
+subsidiary, a merger, autonomous regions); not per department, and not for current and target
+states, which plateaus already cover.
+
+The views stay independent: each has its own project, toolkit and site, and does not know it is
+part of a unified architecture. The generated site has a home page, a page per view
+(`views/<view-id>/`), and the Links and Evidence pages. A view page shows the sibling site in a
+frame under the shared nav, and the hash names the site page, for example
+`views/bux-portfolio/index.html#elements/app-oms.html`. "Open on its own" leaves the frame.
 
 ## Create a unified architecture
 
-Build the two views in their own projects first. Then, from this toolkit:
+Build the views in their own projects first. Then, from this toolkit:
 
 ```sh
 python3 unified.py new my-org --project ../my-unified-architecture \
-  --product-project ../my-landscape --domain my-group/my-domain \
-  --portfolio-project ../my-ea --architecture my-group/my-architecture
+  --product shop=../my-landscape:retail/webshop \
+  --product stores=../my-landscape:retail/stores \
+  --portfolio group=../my-ea:retail/group
 cd ../my-unified-architecture
 python3 unified.py validate my-org
 python3 unified.py build my-org
 python3 -m http.server 8000 --directory ..
 ```
 
-`new` creates the project files if they are missing, and an atlas with empty links and
-evidence. It never invents links. `validate` lists the product bricks still to be linked.
+A view is `[view-id=]project:group/id`, with the project path relative to the data project.
+Without a view ID it is named `<id>-product` or `<id>-portfolio`. `new` creates the project files
+if they are missing, and empty links and evidence. It never invents links. `validate` lists the
+product bricks still to be linked.
 
 | Command | Purpose |
 | --- | --- |
-| `new ID --domain G/ID --architecture G/ID` | Create an atlas scaffold; refuses existing IDs |
-| `list` | List the project's atlases |
+| `new ID --product VIEW ... --portfolio VIEW ...` | Create a scaffold with two or more views; refuses existing IDs |
+| `list` | List the project's unified architectures |
 | `info` | Show the toolkit, project and toolkit commit |
 | `validate [ID ...] [--strict]` | Check links and evidence; `--strict` treats warnings as errors |
 | `build [ID ...]` | Generate `docs/` |
@@ -61,48 +71,67 @@ evidence. It never invents links. `validate` lists the product bricks still to b
 different commit. `UNIFIED_HOME` overrides the path, and `UNIFIED_ALLOW_UNPINNED=1` skips
 the check during toolkit development.
 
-## An atlas
+## Source files
 
 ```text
-_config/atlases/<id>/
-  atlas.json        name, description, disclaimer, and where the two views are published
-  links.json        brickLinks, productLinks, dataLinks, customerLinks, rules
-  evidence/*.json   evidence files
+_config/unified-architectures/<id>/
+  architecture.json  name, title, description, disclaimer and the views
+  links.json         brickLinks, productLinks, dataLinks, customerLinks, rules
+  evidence/*.json    evidence files
 ```
 
-`atlas.json` names the views. `project` is relative to the data project. `domain` is the
-Productscape domain path; `architecture` is the `<group>/<id>` of the EA site:
+`architecture.json` lists the views. `domain` is the Productscape domain path; `architecture` is
+the `<group>/<id>` of the EA site:
 
 ```json
-"views": {
-  "product":   {"project": "../productscape-examples", "domain": "other/odido"},
-  "portfolio": {"project": "../ea-examples", "architecture": "telecom/odido"}
-}
+"views": [
+  {"id": "bux-product", "type": "product", "project": "../productscape-examples", "domain": "other/bux"},
+  {"id": "bux-portfolio", "type": "portfolio", "project": "../ea-examples", "architecture": "financial-services/bux"}
+]
 ```
 
-The product view is read from the Productscape domain's source JSON: products, the
-bricks that products are deployed with, customers and data assets. The portfolio view is
-read from the built EA site's `repository.js`, the published contract of an ea-factory
-site.
+Optional view fields:
 
-**Links** carry a `confidence` (`high`, `medium` or `low`) and an optional `note`. Product
-links also carry the owning organization unit and a `managementMode` (`product`,
-`portfolio` or `saas`):
+- `title`: the name in the nav. The default is "Product view" or "Portfolio view", or the
+  source's own name when there are several views of that type.
+- `scope`: one sentence on what this view covers, shown on its card.
+- `partialLinks`: `true` turns off the warning about this product view's unlinked bricks.
+
+A product view is read from the domain's source JSON: products, the bricks that products are
+deployed with, customers and data assets. A portfolio view is read from the built EA site's
+`repository.js`, the published contract of an ea-factory site.
+
+**References** always name their view, because IDs are unique only within one view:
+
+- `<view>:<product|brick|data|customer>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
+- `<view>:<element-id>` for an element of a portfolio view, such as `bux-portfolio:app-oms`.
+
+**Links** carry a `confidence` (`high`, `medium` or `low`) and an optional `note`:
+
+| List | From | To |
+| --- | --- | --- |
+| `brickLinks` | `brick` | `capabilities`, `applications` |
+| `productLinks` | `product` | `applications`, `owner` (organization unit), `managementMode` (`product`, `portfolio` or `saas`) |
+| `dataLinks` | `dataAsset` | `dataEntities` |
+| `customerLinks` | `customer` | `stakeholders` |
 
 ```json
-{"brickId": "bill", "capabilityIds": ["cap-invoicing", "cap-payments"],
- "applicationIds": ["app-billing", "app-payments"], "confidence": "medium",
+{"brick": "odido-product:brick/bill",
+ "capabilities": ["odido-portfolio:cap-invoicing", "odido-portfolio:cap-payments"],
+ "applications": ["odido-portfolio:app-billing"], "confidence": "medium",
  "note": "The Tele2 base is billed from Tele2 BSS until Transition 1."}
 ```
+
+One link may point into several portfolio views. A brick may have several links, for example
+with a different confidence per portfolio; the other lists take one link per item.
 
 **Evidence** uses the Productscape evidence fragment format
 (`{config, fragments: [{id, type, title, description, facts, links, tags}]}`), with
 two additions:
 
-- `subjects` says what a fragment is about. Each subject is `portfolio:<element-id>` or
-  `product:<product|brick|data|customer>/<id>`.
+- `subjects` lists references to what a fragment is about.
 - Facts can have a `key`. The checks read `monthlyCost`, `annualCost`, `costTrend3m`,
-  `commits90d`, `team`, `p1Incidents90d`, `seats`, `activeUsers90d` and `headcount`.
+  `commits90d`, `team` (a reference to an organization unit), `p1Incidents90d`, `seats`, `activeUsers90d` and `headcount`.
 
 Keep people data aggregated to organization units. Do not store records about
 individual people.
@@ -120,7 +149,7 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Built by another unit | The committing team is not the owner on record |
 | Unhealthy applications | An application has frequent P1 incidents |
 | Low licence utilisation | Active users are a small share of licensed seats |
-| No observed footprint | A live application has no evidence at all |
+| No observed footprint | A live application has no evidence at all, in a portfolio view that has some |
 | Product and portfolio views disagree | A brick the product view invests in runs only on tolerate or eliminate applications, or runs partly on applications being eliminated |
 | Links to review | A link has low confidence |
 
@@ -130,13 +159,12 @@ Records that point at nothing are listed as unmapped.
 
 `validate` reports these as errors:
 
-- unknown products, bricks, data assets or customers;
-- unknown portfolio elements, or elements of the wrong type;
-- malformed subjects;
-- duplicate evidence IDs.
+- fewer than two views, duplicate view IDs, or the same source used twice;
+- references without a known view, to unknown items, or to items of the wrong type;
+- unknown fields in links, and duplicate evidence IDs.
 
-It reports a product brick with no link as a warning. `--strict` treats warnings as
-errors.
+It gives one warning per product view that lists the bricks with no link. `--strict` treats
+warnings as errors.
 
 ## Verify the toolkit
 

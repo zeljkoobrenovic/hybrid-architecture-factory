@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${atlas_name} atlas</title>
+    <title>${name} unified architecture</title>
     ${style}
     <style>
         .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 34px; align-items: center; padding: 30px 0 10px; }
@@ -49,72 +49,74 @@
     <div id="nav"></div>
     <section class="intro">
         <div>
-            <span class="badge">Organisation atlas</span>
+            <span class="badge">Unified architecture</span>
             <h1 id="title"></h1>
             <p id="description"></p>
             <div class="stats" id="stats"></div>
         </div>
         <div class="diagram" id="diagram"></div>
     </section>
-    <div class="section-title">Four views</div>
+    <div class="section-title">The views</div>
     <div class="views" id="views"></div>
-    <div class="section-title">Where the views disagree most</div>
+    <div class="section-title" id="headlines_title">Where the views disagree most</div>
     <div class="headlines" id="headlines"></div>
     <div id="footer"></div>
 </div>
-<script src="${root}atlas.js"></script>
+<script src="${root}architecture.js"></script>
 ${script}
 <script>
     const D = A.D, R = D.reconciliation;
     A.nav('home');
-    document.title = D.atlas.title || D.atlas.name + ' atlas';
-    A.setText('title', A.esc(D.atlas.name));
-    A.setText('description', A.esc(D.atlas.description));
+    document.title = D.architecture.title || D.architecture.name;
+    A.setText('title', A.esc(D.architecture.name));
+    A.setText('description', A.esc(D.architecture.description));
     const linkCount = Object.values(D.links).reduce((n, list) => n + list.length, 0);
     const high = R.findings.filter(f => f.severity === 'high').length;
-    A.setText('stats', [[D.product.products.length, 'products'], [A.ofType('application').length, 'applications'], [linkCount, 'links'],
+    A.setText('stats', [[D.views.length, 'views'], [D.products.length, 'products'], [A.ofType('application').length, 'applications'], [linkCount, 'links'],
         [D.evidence.fragments.length, 'evidence records'], [high, 'high findings']].map(([v, l]) => `<span class="stat"><b>${v}</b> ${l}</span>`).join(''));
 
     // ---------- how the views fit together ----------
     (function diagram() {
+        const titleOf = view => A.viewsOf(view).length === 1 ? A.viewsOf(view)[0].title.length > 16 ? A.VIEW[view].title.slice(0, -1) : A.viewsOf(view)[0].title : A.VIEW[view].title;
         const box = (view, x, y, w, h, href, lines) => {
-            const v = A.VIEW[view];
-            return `<a href="${href}"><title>${v.title}</title><rect class="box" x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#fff" stroke="${v.hex}" stroke-width="1.6"/>` +
+            const v = A.VIEW[view], title = titleOf(view);
+            return `<a href="${href}"><title>${A.esc(title)}</title><rect class="box" x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#fff" stroke="${v.hex}" stroke-width="1.6"/>` +
                 `<g transform="translate(${x + 14},${y + 14}) scale(1.25)">${A.icon(view, v.hex).replace('<svg ', '<svg width="24" height="24" ')}</g>` +
-                `<text x="${x + 52}" y="${y + 33}" font-size="17" font-weight="500" fill="#111827">${v.title}</text>` +
+                `<text x="${x + 52}" y="${y + 33}" font-size="17" font-weight="500" fill="#111827">${A.esc(title)}</text>` +
                 lines.map((line, i) => `<text x="${x + 16}" y="${y + 62 + i * 18}" font-size="12.5" fill="#6b7280">${A.esc(line)}</text>`).join('') + '</a>';
         };
         const arrow = (x1, y1, x2, y2, color, label, dashed) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="1.6" marker-end="url(#ah)" marker-start="url(#ah)"${dashed ? ' stroke-dasharray="4 4"' : ''}/>` +
             (label ? `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" font-size="11" fill="#6b7280" text-anchor="middle">${label}</text>` : '');
-        const capsLinked = new Set(D.links.brickLinks.flatMap(l => l.capabilityIds || [])).size;
-        A.setText('diagram', `<svg viewBox="0 0 560 360" role="img" aria-label="Product view and portfolio view, joined by links and checked by evidence">` +
+        const capsLinked = new Set(D.links.brickLinks.flatMap(l => l.capabilities || [])).size;
+        const products = A.viewsOf('product'), portfolios = A.viewsOf('portfolio');
+        const target = type => A.several(type) ? '#views' : A.viewUrl(A.viewsOf(type)[0].id);
+        const several = type => A.several(type) ? `${A.viewsOf(type).length} ${type}-centric views` : type + '-centric';
+        const check = (x1, x2, label) => `<line x1="${x1}" y1="258" x2="${x2}" y2="142" stroke="#b45309" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#ah)"/><text x="${label}" y="214" font-size="11" fill="#b45309" text-anchor="middle">checks</text>`;
+        A.setText('diagram', `<svg viewBox="0 0 560 360" role="img" aria-label="Product and portfolio views, joined by links and checked by evidence">` +
             '<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker></defs>' +
-            box('product', 4, 10, 200, 128, A.viewUrl('product'), ['product-centric', `${D.product.products.length} products · ${D.product.bricks.length} bricks`, `${D.product.customers.length} customer types`]) +
-            box('portfolio', 356, 10, 200, 128, A.viewUrl('portfolio'), ['portfolio-centric', `${A.ofType('capability').length} capabilities`, `${A.ofType('application').length} applications`]) +
-            box('links', 205, 158, 150, 74, 'links/index.html', [`${D.links.brickLinks.length} bricks → ${capsLinked} caps`]) +
+            (products.length ? box('product', 4, 10, 200, 128, target('product'), [several('product'), `${D.products.length} products · ${D.bricks.length} bricks`, `${D.customers.length} customer types`]) : '') +
+            (portfolios.length ? box('portfolio', 356, 10, 200, 128, target('portfolio'), [several('portfolio'), `${A.ofType('capability').length} capabilities`, `${A.ofType('application').length} applications`]) : '') +
+            box('links', 205, 158, 150, 74, 'links/index.html', [`${new Set(D.links.brickLinks.map(l => l.brick)).size} bricks → ${capsLinked} caps`]) +
             box('evidence', 130, 262, 300, 92, 'evidence/index.html', [`${D.evidence.fragments.length} records · ${D.evidence.sources.length} sources`, `${R.findings.length} findings`]) +
-            arrow(206, 74, 352, 74, '#94a3b8', 'linked through', true) +
-            arrow(150, 142, 214, 176, '#94a3b8') + arrow(410, 142, 346, 176, '#94a3b8') +
-            `<line x1="180" y1="258" x2="104" y2="142" stroke="#b45309" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#ah)"/>` +
-            `<line x1="380" y1="258" x2="456" y2="142" stroke="#b45309" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#ah)"/>` +
-            `<text x="96" y="214" font-size="11" fill="#b45309" text-anchor="middle">checks</text><text x="464" y="214" font-size="11" fill="#b45309" text-anchor="middle">checks</text>` +
+            (products.length && portfolios.length ? arrow(206, 74, 352, 74, '#94a3b8', 'linked through', true) : '') +
+            (products.length ? arrow(150, 142, 214, 176, '#94a3b8') + check(180, 104, 96) : '') + (portfolios.length ? arrow(410, 142, 346, 176, '#94a3b8') + check(380, 456, 464) : '') +
             '</svg>');
     })();
 
     // ---------- the four view cards ----------
     function linksPreview() {
-        const bricks = D.product.bricks.map(b => b.id);
-        const caps = [...new Set(D.links.brickLinks.flatMap(l => l.capabilityIds || []))];
-        const apps = [...new Set(D.links.brickLinks.flatMap(l => l.applicationIds || []))];
+        const bricks = D.bricks.map(b => b.ref);
+        const caps = [...new Set(D.links.brickLinks.flatMap(l => l.capabilities || []))];
+        const apps = [...new Set(D.links.brickLinks.flatMap(l => l.applications || []))];
         const W = 640, H = 230, col = [110, 320, 530];
         const y = (i, n) => 22 + i * ((H - 44) / Math.max(1, n - 1));
         let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">`;
         D.links.brickLinks.forEach(l => {
-            const by = y(bricks.indexOf(l.brickId), bricks.length);
-            (l.capabilityIds || []).forEach(c => {
+            const by = y(bricks.indexOf(l.brick), bricks.length);
+            (l.capabilities || []).forEach(c => {
                 const cy = y(caps.indexOf(c), caps.length);
                 s += `<path d="M${col[0]} ${by} C ${col[0] + 100} ${by}, ${col[1] - 100} ${cy}, ${col[1]} ${cy}" fill="none" stroke="#7c3aed" stroke-opacity=".28"/>`;
-                (l.applicationIds || []).forEach(a => {
+                (l.applications || []).forEach(a => {
                     const ay = y(apps.indexOf(a), apps.length);
                     s += `<path d="M${col[1]} ${cy} C ${col[1] + 100} ${cy}, ${col[2] - 100} ${ay}, ${col[2]} ${ay}" fill="none" stroke="#1d4ed8" stroke-opacity=".16"/>`;
                 });
@@ -143,32 +145,42 @@ ${script}
     }
     const coverage = R.coverage;
     const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-    const portfolioOnlyApps = A.ofType('application').filter(a => !D.links.brickLinks.some(l => (l.applicationIds || []).includes(a.id))).length;
-    const card = (view, href, preview, kicker, question, desc, counts, open) =>
+    const portfolioOnlyApps = A.ofType('application').filter(a => !D.links.brickLinks.some(l => (l.applications || []).includes(a.ref))).length;
+    const card = (view, href, preview, kicker, question, desc, counts, open, title = A.VIEW[view].title) =>
         `<a class="view-card v-${view}" href="${href}"><div class="preview">${preview}</div><div class="body">${A.icon(view, A.VIEW[view].hex, 1.3)}<div>` +
-        `<div class="kicker">${kicker}</div><h2>${A.VIEW[view].title}</h2><p class="q">${question}</p><p class="desc">${desc}</p>` +
+        `<div class="kicker">${kicker}</div><h2>${A.esc(title)}</h2><p class="q">${question}</p><p class="desc">${desc}</p>` +
         `<div class="counts">${counts.map(([v, l]) => `<span><b>${v}</b> ${l}</span>`).join('')}</div><div class="open">${open} →</div></div></div></a>`;
-    const img = view => D.media[view] ? `<img src="${D.media[view]}" alt="">` : A.icon(view, A.VIEW[view].hex, 1);
+    const img = v => v.media ? `<img src="${v.media}" alt="">` : A.icon(v.type, A.VIEW[v.type].hex, 1);
+    const TEXT = {
+        product: ['Product-centric', 'What do we build, for whom, and why?',
+            'Customers and their jobs, the products they buy, and the product bricks those products are assembled from: owned by product and stream teams and changed continuously.'],
+        portfolio: ['Portfolio-centric', 'What do we have, and how do we move it under control?',
+            'Capabilities, the application portfolio with TIME ratings, data, technology standards, plateaus and decisions: governed through lifecycle, standards and architecture boards.'],
+    };
+    const viewCard = v => {
+        const own = list => list.filter(x => x.view === v.id).length, count = type => A.ofType(type, v.id).length;
+        const [kicker, question, text] = TEXT[v.type];
+        const counts = v.type === 'product'
+            ? [[own(D.customers), 'customer types'], [own(D.products), 'products'], [own(D.bricks), 'bricks'], [own(D.dataAssets), 'data assets']]
+            : [[count('capability'), 'capabilities'], [count('application'), 'applications'], [count('technology'), 'technologies'], [count('plateau'), 'plateaus']];
+        // A scope says what this view covers; with several views of a type it replaces the generic text.
+        return card(v.type, A.viewUrl(v.id), img(v), kicker, question, A.esc(v.scope || (A.several(v.type) ? v.description : text)), counts,
+            `Open ${A.esc(v.name)} in ${v.type === 'product' ? 'Productscape' : 'the EA site'}`, v.title);
+    };
     A.setText('views', [
-        card('product', A.viewUrl('product'), img('product'), 'Product-centric', 'What do we build, for whom, and why?',
-            'Customers and their jobs, the products they buy, and the product bricks those products are assembled from: owned by product and stream teams and changed continuously.',
-            [[D.product.customers.length, 'customer types'], [D.product.products.length, 'products'], [D.product.bricks.length, 'bricks'], [D.product.dataAssets.length, 'data assets']],
-            'Open ' + A.esc(D.product.name) + ' in Productscape'),
-        card('portfolio', A.viewUrl('portfolio'), img('portfolio'), 'Portfolio-centric', 'What do we have, and how do we move it under control?',
-            'Capabilities, the application portfolio with TIME ratings, data, technology standards, plateaus and decisions: governed through lifecycle, standards and architecture boards.',
-            [[A.ofType('capability').length, 'capabilities'], [A.ofType('application').length, 'applications'], [A.ofType('technology').length, 'technologies'], [A.ofType('plateau').length, 'plateaus']],
-            'Open ' + A.esc(D.portfolio.name) + ' in the EA site'),
+        ...['product', 'portfolio'].flatMap(A.viewsOf).map(viewCard),
         card('links', 'links/index.html', linksPreview(), 'Between the views', 'How do products map onto the portfolio?',
             'Authored links from products and bricks to capabilities and applications, data assets to data entities, and customers to stakeholders, each with a confidence level. What has no link is managed in one view only.',
             [[D.links.brickLinks.length, 'brick links'], [D.links.productLinks.length, 'product links'], [D.links.dataLinks.length, 'data links'], [portfolioOnlyApps, 'portfolio-only apps']],
             'Open the links'),
         card('evidence', 'evidence/index.html', evidencePreview(), 'Reality check', 'What actually runs, and do both views agree with it?',
-            'Observed cost, code activity, incidents, licences and head count, pointed at items in either view, and the findings where a view and the evidence disagree.',
+            'Observed cost, code activity, incidents, licences and head count, pointed at items in any view, and the findings where a view and the evidence disagree.',
             [[D.evidence.fragments.length, 'records'], [pct(coverage.cost.mapped, coverage.cost.total) + '%', 'of cost explained'], [R.findings.length, 'findings'], [R.orphans.length, 'unmapped']],
             'Open the evidence'),
     ].join(''));
 
     // ---------- headlines ----------
+    document.getElementById('headlines_title').hidden = !R.findings.length;
     const kinds = {};
     R.findings.forEach(f => (kinds[f.kind] = kinds[f.kind] || []).push(f));
     const pick = R.findings.filter(f => f.severity === 'high').reduce((list, f) => list.some(x => x.kind === f.kind) ? list : [...list, f], []);
