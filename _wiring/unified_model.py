@@ -357,7 +357,7 @@ class UnifiedArchitecture:
             views = [ref.split(':')[0] for ref in group]
             if len(set(views)) < len(views):
                 self.error('links.json viewLinks', f'same-as links make two items of one view the same: {", ".join(group)}')
-        self.same = {ref: sorted(group) for ref, group in groups.items()}
+        self.same = {ref: sorted(group) for ref, group in sorted(groups.items())}
         for kind, start, end in sorted(seen):
             if kind != 'same-as' and end in self.same.get(start, ()):
                 self.error('links.json viewLinks', f'{start} cannot be both same-as and {kind} {end}')
