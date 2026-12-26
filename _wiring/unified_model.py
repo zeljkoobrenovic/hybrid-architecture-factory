@@ -438,6 +438,11 @@ def reconcile_view_links(architecture, items, finding):
             return 'leaving', 'retired'
         return ('leaving' if value in leaving else 'growing' if value in growing else 'keeping' if value else None), value
 
+    def month(ref, field):
+        """The month of the plateau in which an application arrives (introducedIn) or leaves (retiredIn), or ''."""
+        plateau = items.get(items[ref].get('props', {}).get(field))
+        return ((plateau or {}).get('props', {}).get('date') or '')[:7]
+
     label = lambda ref: f'{items[ref]["name"]} ({views[ref.split(":")[0]]})'
     for group in sorted({tuple(g) for g in architecture.same.values()}):
         ratings = {ref: rating(ref) for ref in group}
@@ -451,16 +456,34 @@ def reconcile_view_links(architecture, items, finding):
     for link in architecture.links['viewLinks']:
         start, end, kind = link['from'], link['to'], link['type']
         (start_stance, start_value), (end_stance, end_value) = rating(start), rating(end)
+        arrives, leaves = month(end, 'introducedIn'), month(end, 'retiredIn')
         if kind == 'migrates-to':
+            if month(start, 'retiredIn') and month(start, 'retiredIn') < arrives:
+                finding('timing', 'high', start, 'Retires before its replacement arrives',
+                        f'{label(start)} retires by {month(start, "retiredIn")}; {label(end)} arrives by {arrives}.', related=[end])
             if end_stance == 'leaving':
                 finding('migration', 'high', start, 'Migration target is itself leaving',
                         f'{label(start)} migrates to {label(end)}, which is rated {end_value}.', related=[end])
             if start_stance in ('growing', 'keeping'):
                 finding('migration', 'medium', start, 'Migration not reflected in the rating',
                         f'{label(start)} migrates to {label(end)}, but is still rated {start_value}.', related=[end])
-        if kind == 'uses' and end_stance == 'leaving' and start_stance != 'leaving':
+        retiring = kind == 'uses' and end_stance == 'leaving' and start_stance != 'leaving'
+        if retiring:
             finding('dependency', 'high' if start_stance == 'growing' else 'medium', start, 'Depends on something another view retires',
-                    f'{label(start)} uses {label(end)}, which is rated {end_value}.', related=[end])
+                    f'{label(start)} uses {label(end)}, which is rated {end_value}'
+                    f'{f" and retires by {leaves}" if leaves else ""}.', related=[end])
+        if kind == 'uses':
+            begins, ends = month(start, 'introducedIn'), month(start, 'retiredIn')
+            if leaves and (ends > leaves if ends else not retiring):  # without an end date, the finding above says it all
+                # Leaving without a date may still be in time, so that is a weaker question.
+                finding('timing', 'medium' if not ends and start_stance == 'leaving' else 'high', start, 'Outlives something it depends on',
+                        f'{label(end)} retires by {leaves}; {label(start)} '
+                        f'{f"stays until {ends}" if ends else "has no retirement date"}.', related=[end])
+            planned = items[start].get('props', {}).get('lifecycle') == 'planned'
+            if arrives and (begins < arrives if begins else not planned):
+                finding('timing', 'medium', start, 'Depends on something that is not there yet',
+                        f'{label(start)} {f"arrives by {begins}" if begins else "is already in use"}; '
+                        f'{label(end)} arrives by {arrives}.', related=[end])
         if link.get('confidence') == 'low':
             finding('mapping', 'low', start, 'Low-confidence link',
                     link.get('note') or f'The {kind} link to {label(end)} needs review.', related=[end])

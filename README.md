@@ -170,6 +170,7 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Views rate the same item differently | One view marks a `same-as` item as leaving (migrate, eliminate, containment, retired, sunset, divest) and another does not |
 | Depends on something being retired | An item `uses` something its own view rates as leaving |
 | Migration does not add up | The target of `migrates-to` is itself leaving, or the item that migrates is still rated invest or tolerate |
+| Dates do not fit | An application outlives something it `uses`, uses something that arrives later, or retires before the target of its `migrates-to` arrives. Dates come from the plateaus in `introducedIn` and `retiredIn`, so they are only as precise as the plateaus |
 | Cost may be counted twice | Separate cost records point at the two sides of a `same-as` link, such as a platform and its recharge |
 | Links to review | A link has low confidence |
 

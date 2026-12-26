@@ -147,6 +147,38 @@ class CliTest(unittest.TestCase):
         self.view_links(('uses', 'local:app-oms', 'group:app-oms'), ('migrates-to', 'local:app-oms', 'group:app-oms'))
         self.assertEqual(self.findings(self.built(), 'dependency', 'migration'), [])
 
+    def date(self, ea, **props):
+        """Give the one application of a portfolio view these properties, and the view two plateaus."""
+        path = self.root / f'ea/docs/g/{ea}/repository.js'
+        data = json.loads(path.read_text().split(' = ', 1)[1].rstrip(';\n'))
+        data['metamodel']['elementTypes'].append({'id': 'plateau', 'name': 'Plateau'})
+        data['elements'][1]['props'] = props
+        data['elements'] = data['elements'][:2] + [
+            {'id': f'pl-{year}', 'type': 'plateau', 'name': year, 'props': {'date': f'{year}-12'}} for year in ('2027', '2028')]
+        write(path, 'window.EA_REPOSITORY = ' + json.dumps(data) + ';\n')
+
+    def test_dates(self):
+        self.new()
+        local = 'local:app-oms'
+        for kind, start, end, expected in (
+                ('uses', {'time': 'eliminate', 'retiredIn': 'pl-2028'}, {'retiredIn': 'pl-2027'}, [('timing', 'high', local)]),
+                ('uses', {'time': 'eliminate', 'retiredIn': 'pl-2027'}, {'retiredIn': 'pl-2027'}, []),
+                ('uses', {'time': 'migrate'}, {'retiredIn': 'pl-2027'}, [('timing', 'medium', local)]),
+                ('uses', {'time': 'invest'}, {'retiredIn': 'pl-2027'}, [('timing', 'high', local)]),
+                ('uses', {'lifecycle': 'active'}, {'introducedIn': 'pl-2027'}, [('timing', 'medium', local)]),
+                ('uses', {'lifecycle': 'planned'}, {'introducedIn': 'pl-2027'}, []),
+                ('uses', {'introducedIn': 'pl-2027'}, {'introducedIn': 'pl-2028'}, [('timing', 'medium', local)]),
+                ('uses', {'introducedIn': 'pl-2028'}, {'introducedIn': 'pl-2027'}, []),
+                ('uses', {}, {}, []),
+                ('uses', {'time': 'invest'}, {'time': 'eliminate', 'retiredIn': 'pl-2027'}, [('dependency', 'high', local)]),
+                ('migrates-to', {'time': 'migrate', 'retiredIn': 'pl-2027'}, {'introducedIn': 'pl-2028'}, [('timing', 'high', local)]),
+                ('migrates-to', {'time': 'migrate', 'retiredIn': 'pl-2028'}, {'introducedIn': 'pl-2027'}, [])):
+            with self.subTest(kind=kind, start=start, end=end):
+                self.date('local', **start)
+                self.date('group', **end)
+                self.view_links((kind, local, 'group:app-oms'))
+                self.assertEqual(self.findings(self.built(), 'timing', 'dependency'), expected)
+
     def test_view_link_errors(self):
         self.new()
         for links, message in (([('replaces', 'local:app-oms', 'group:app-oms')], 'type must be one of'),
