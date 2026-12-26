@@ -50,6 +50,7 @@
         <button data-tab="products">Products</button>
         <button data-tab="data">Data</button>
         <button data-tab="customers">Customers</button>
+        <button data-tab="between" id="tab_between">Between views</button>
         <button data-tab="gaps">One view only</button>
     </div>
     <section class="panel" id="panel_crosswalk">
@@ -77,6 +78,10 @@
         <p class="lead">Customer types in the product view are people with jobs to be done; in the portfolio view they are stakeholder groups with concerns.</p>
         <div id="customers"></div>
     </section>
+    <section class="panel" id="panel_between" hidden>
+        <p class="lead">Links between two product views or two portfolio views: the same thing modelled twice, something one view uses from another, or something replaced by an item in another view. Evidence on two items that are the same is counted once.</p>
+        <div id="between"></div>
+    </section>
     <section class="panel" id="panel_gaps" hidden>
         <p class="lead">What has no link lives in one view only. Portfolio-only items are run as a portfolio (internal platforms, back office, SaaS); product-only items have no enterprise counterpart yet.</p>
         <div class="gaps" id="gaps"></div>
@@ -94,9 +99,9 @@ ${script}
     const allCaps = A.ofType('capability').filter(c => c.parent);
     const allApps = A.ofType('application');
     A.hero({view: 'links', badge: 'Between the views', title: 'Links',
-        subtitle: 'How product-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders).',
+        subtitle: 'How product-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders), and how views of the same type connect.',
         stats: [[`${bricksLinked.size}/${D.bricks.length}`, 'bricks linked'], [`${capsLinked.size}/${allCaps.length}`, 'capabilities behind a brick'],
-            [`${appsLinked.size}/${allApps.length}`, 'applications behind a brick'], [L.brickLinks.filter(l => l.confidence !== 'high').length, 'links to review']]});
+            [`${appsLinked.size}/${allApps.length}`, 'applications behind a brick'], [[...L.brickLinks, ...L.viewLinks].filter(l => (l.confidence || 'high') !== 'high').length, 'links to review']]});
 
     // ---------- crosswalk ----------
     /* Items are identified by their ref, so equal IDs in different views never mix. */
@@ -225,10 +230,12 @@ ${script}
             const o = A.observed(selected);
             if (o) head += `<h4>Observed</h4><p class="small">${A.money(o.monthlyCost)} / month · ${o.commits90d} commits (90 days) · ${o.p1Incidents90d} P1</p>`;
         }
-        A.setText('detail', head +
+        const RELATION = {'same-as': ['same as', 'same as'], uses: ['uses', 'used by'], 'migrates-to': ['migrates to', 'replaces']};
+        const between = A.viewLinksOf(selected).map(l => { const out = l.from === selected, other = out ? l.to : l.from; return `<div class="small">${RELATION[l.type][out ? 0 : 1]} ${A.chip(other)}${A.rating(other)}</div>`; });
+        A.setText('detail', head + (between.length ? `<h4>In other views (${between.length})</h4>${between.join('')}` : '') +
             section('Products', list('product'), x => A.chip(x)) + section('Bricks', list('brick'), x => A.chip(x)) +
             section('Capabilities', list('capability'), x => A.chip(x)) + section('Applications', list('application'), x => A.chip(x) + A.pill('time', (A.P[x] || {props: {}}).props.time)) +
-            (hit.size === 1 ? '<p class="small muted" style="margin-top:12px">No links: this item lives in one view only.</p>' : ''));
+            (hit.size === 1 && !between.length ? '<p class="small muted" style="margin-top:12px">No links: this item lives in one view only.</p>' : ''));
     }
     document.getElementById('xw').addEventListener('click', event => {
         const item = event.target.closest('.item');
@@ -251,7 +258,7 @@ ${script}
 
     // ---------- tables ----------
     const table = (head, rows) => `<table class="data"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-    const cost = ids => ids.reduce((t, id) => t + ((A.observed(id) || {}).monthlyCost || 0), 0);
+    const cost = ids => A.distinct(ids).reduce((t, id) => t + ((A.observed(id) || {}).monthlyCost || 0), 0);
     A.setText('products', table(['Product', 'Owner (portfolio view)', 'Managed as', 'Runs on', 'Bricks', 'Run cost / month'], D.products.map(p => {
         const l = L.productLinks.find(x => x.product === p.ref) || {};
         return `<tr><td>${A.chip(p.ref)}<div class="small muted">${A.esc(p.group)}</div></td><td>${l.owner ? A.chip(l.owner) : '<span class="muted small">unlinked</span>'}</td>` +
@@ -267,6 +274,16 @@ ${script}
         return `<tr><td>${A.chip(c.ref)}<div class="small muted">${A.esc(c.group)}</div></td><td>${(l.stakeholders || []).map(s => A.chip(s)).join(' ') || '<span class="muted small">unlinked</span>'}</td></tr>`;
     })));
 
+    // ---------- between views ----------
+    const RELATIONS = [['same-as', 'The same thing in two views', 'same as'], ['uses', 'Used from another view', 'uses'], ['migrates-to', 'Replaced by an item in another view', 'migrates to']];
+    A.setText('between', RELATIONS.map(([type, title, verb]) => {
+        const list = L.viewLinks.filter(l => l.type === type);
+        const cell = ref => `<td>${A.chip(ref)} ${A.rating(ref)}<div class="small muted">${A.esc(A.typeName(ref))}</div></td>`;
+        return list.length ? `<div class="section-title">${title} (${list.length})</div>` + table(['Item', '', 'Item in another view', 'Confidence', 'Note'], list.map(l =>
+            `<tr>${cell(l.from)}<td class="small muted">${verb}</td>${cell(l.to)}<td>${A.pill('confidence', l.confidence || 'high')}</td><td class="small">${A.esc(l.note || '')}</td></tr>`)) : '';
+    }).join('') || '<div class="empty-note">No links between views of the same type yet.</div>');
+    document.getElementById('tab_between').hidden = !A.several('product') && !A.several('portfolio');
+
     // ---------- one view only ----------
     const capOnly = allCaps.filter(c => !capsLinked.has(c.ref));
     const appOnly = allApps.filter(a => !appsLinked.has(a.ref));
@@ -281,7 +298,7 @@ ${script}
         gapCard('Product-only bricks', 'Bricks with no portfolio counterpart yet.', brickOnly, b => A.chip(b.ref)),
     ].join(''));
 
-    A.tabs('tabs', 'crosswalk');
+    A.tabs('tabs', A.viewsOf('product').length && A.viewsOf('portfolio').length ? 'crosswalk' : 'between');
     drawColumns();
     detail();
     A.footer();

@@ -115,6 +115,52 @@ class CliTest(unittest.TestCase):
         write(self.source / 'architecture.json', config)
         self.assertIn('already used by another view', self.launch('validate', 'shop').stderr)
 
+    def view_links(self, *links, **others):
+        write(self.source / 'links.json', {'viewLinks': [dict(zip(('type', 'from', 'to'), link)) for link in links], **others})
+
+    def findings(self, data, *kinds):
+        return [(f['kind'], f['severity'], f['subject']) for f in data['reconciliation']['findings'] if f['kind'] in kinds]
+
+    def test_same_as_pools_evidence_and_compares_ratings(self):
+        self.new()
+        self.view_links(('same-as', 'local:app-oms', 'group:app-oms'), ('same-as', 'web-product:brick/ordr', 'store:brick/ordr'),
+                        brickLinks=[{'brick': 'store:brick/ordr', 'applications': ['group:app-oms']}])
+        cost = lambda name, value, *subjects: {'id': name, 'facts': [{'key': 'monthlyCost', 'value': value}], 'subjects': list(subjects)}
+        shared = cost('shared', 100, 'local:app-oms', 'group:app-oms')
+        write(self.source / 'evidence/cost.json', {'fragments': [shared]})
+        self.assertEqual(self.launch('validate', 'shop', '--strict').returncode, 0, 'the other brick is linked through same-as')
+        data = self.built()
+        observed = data['reconciliation']['observed']
+        self.assertEqual([observed[a]['monthlyCost'] for a in ('local:app-oms', 'group:app-oms')], [100, 100])
+        self.assertEqual(observed['local:app-oms']['fragments'], ['shared'])
+        self.assertEqual(self.findings(data, 'rating', 'double-cost', 'footprint'), [('rating', 'high', 'local:app-oms')])
+        write(self.source / 'evidence/cost.json', {'fragments': [cost('platform', 100, 'group:app-oms'), cost('recharge', 30, 'local:app-oms')]})
+        data = self.built()
+        self.assertEqual(data['reconciliation']['observed']['local:app-oms']['monthlyCost'], 130)
+        self.assertEqual(self.findings(data, 'double-cost'), [('double-cost', 'medium', 'group:app-oms')])
+
+    def test_uses_and_migrates_to(self):
+        self.new()
+        self.view_links(('uses', 'group:app-oms', 'local:app-oms'), ('migrates-to', 'group:app-oms', 'local:app-oms'))
+        self.assertEqual(sorted(self.findings(self.built(), 'dependency', 'migration')), [
+            ('dependency', 'high', 'group:app-oms'), ('migration', 'high', 'group:app-oms'), ('migration', 'medium', 'group:app-oms')])
+        self.view_links(('uses', 'local:app-oms', 'group:app-oms'), ('migrates-to', 'local:app-oms', 'group:app-oms'))
+        self.assertEqual(self.findings(self.built(), 'dependency', 'migration'), [])
+
+    def test_view_link_errors(self):
+        self.new()
+        for links, message in (([('replaces', 'local:app-oms', 'group:app-oms')], 'type must be one of'),
+                               ([('uses', 'local:app-oms', 'local:app-oms')], 'must be in different views'),
+                               ([('uses', 'store:brick/ordr', 'local:app-oms')], 'views of the same type'),
+                               ([('same-as', 'local:app-oms', 'group:org-it')], 'same-as cannot link application to organization-unit'),
+                               ([('migrates-to', 'store:brick/ordr', 'web-product:brick/ordr')], 'migrates-to cannot link'),
+                               ([('same-as', 'local:app-oms', 'group:app-oms'), ('same-as', 'group:app-oms', 'local:app-oms')], 'duplicate same-as'),
+                               ([('migrates-to', 'local:app-oms', 'group:app-oms'), ('migrates-to', 'group:app-oms', 'local:app-oms')], 'migrate to each other'),
+                               ([('same-as', 'local:app-oms', 'group:app-oms'), ('uses', 'local:app-oms', 'group:app-oms')], 'cannot be both')):
+            with self.subTest(message):
+                self.view_links(*links)
+                self.assertIn(message, self.launch('validate', 'shop').stderr)
+
     def test_launcher_checks_toolkit_path_and_pin(self):
         self.new()
         self.set_config(revision='0' * 40)

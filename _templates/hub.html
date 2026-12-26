@@ -96,7 +96,7 @@ ${script}
             '<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker></defs>' +
             (products.length ? box('product', 4, 10, 200, 128, target('product'), [several('product'), `${D.products.length} products · ${D.bricks.length} bricks`, `${D.customers.length} customer types`]) : '') +
             (portfolios.length ? box('portfolio', 356, 10, 200, 128, target('portfolio'), [several('portfolio'), `${A.ofType('capability').length} capabilities`, `${A.ofType('application').length} applications`]) : '') +
-            box('links', 205, 158, 150, 74, 'links/index.html', [`${new Set(D.links.brickLinks.map(l => l.brick)).size} bricks → ${capsLinked} caps`]) +
+            box('links', 205, 158, 150, 74, 'links/index.html', [D.links.brickLinks.length || !D.links.viewLinks.length ? `${new Set(D.links.brickLinks.map(l => l.brick)).size} bricks → ${capsLinked} caps` : `${D.links.viewLinks.length} between views`]) +
             box('evidence', 130, 262, 300, 92, 'evidence/index.html', [`${D.evidence.fragments.length} records · ${D.evidence.sources.length} sources`, `${R.findings.length} findings`]) +
             (products.length && portfolios.length ? arrow(206, 74, 352, 74, '#94a3b8', 'linked through', true) : '') +
             (products.length ? arrow(150, 142, 214, 176, '#94a3b8') + check(180, 104, 96) : '') + (portfolios.length ? arrow(410, 142, 346, 176, '#94a3b8') + check(380, 456, 464) : '') +
@@ -104,7 +104,19 @@ ${script}
     })();
 
     // ---------- the four view cards ----------
+    /* With no links to a portfolio view, draw the links between views of one type instead. */
+    function viewLinksPreview() {
+        const from = [...new Set(D.links.viewLinks.map(l => l.from))], to = [...new Set(D.links.viewLinks.map(l => l.to))];
+        const y = (i, n) => n < 2 ? 115 : 26 + i * 178 / (n - 1);
+        return '<svg viewBox="0 0 640 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + D.links.viewLinks.map(l => {
+            const a = y(from.indexOf(l.from), from.length), b = y(to.indexOf(l.to), to.length);
+            return `<path d="M200 ${a} C 320 ${a}, 320 ${b}, 440 ${b}" fill="none" stroke="#0f766e" stroke-opacity=".45"/>`;
+        }).join('') + [[from, 200, 'end', -10], [to, 440, 'start', 10]].map(([list, x, anchor, dx]) => list.map((ref, i) =>
+            `<circle cx="${x}" cy="${y(i, list.length)}" r="4" fill="${A.VIEW[A.viewOf(ref).type].hex}"/>` +
+            (list.length < 13 ? `<text x="${x + dx}" y="${y(i, list.length) + 4}" font-size="11" text-anchor="${anchor}" fill="#475569">${A.esc(A.item(ref).name.slice(0, 32))}</text>` : '')).join('')).join('') + '</svg>';
+    }
     function linksPreview() {
+        if (!D.links.brickLinks.length && D.links.viewLinks.length) return viewLinksPreview();
         const bricks = D.bricks.map(b => b.ref);
         const caps = [...new Set(D.links.brickLinks.flatMap(l => l.capabilities || []))];
         const apps = [...new Set(D.links.brickLinks.flatMap(l => l.applications || []))];
@@ -170,8 +182,9 @@ ${script}
     A.setText('views', [
         ...['product', 'portfolio'].flatMap(A.viewsOf).map(viewCard),
         card('links', 'links/index.html', linksPreview(), 'Between the views', 'How do products map onto the portfolio?',
-            'Authored links from products and bricks to capabilities and applications, data assets to data entities, and customers to stakeholders, each with a confidence level. What has no link is managed in one view only.',
-            [[D.links.brickLinks.length, 'brick links'], [D.links.productLinks.length, 'product links'], [D.links.dataLinks.length, 'data links'], [portfolioOnlyApps, 'portfolio-only apps']],
+            'Authored links from products and bricks to capabilities and applications, data assets to data entities, and customers to stakeholders, and links between views of the same type, each with a confidence level. What has no link is managed in one view only.',
+            [[D.links.brickLinks.length, 'brick links'], [D.links.productLinks.length, 'product links'], [D.links.dataLinks.length, 'data links'], [portfolioOnlyApps, 'portfolio-only apps'],
+                ...(D.links.viewLinks.length ? [[D.links.viewLinks.length, 'between views']] : [])],
             'Open the links'),
         card('evidence', 'evidence/index.html', evidencePreview(), 'Reality check', 'What actually runs, and do both views agree with it?',
             'Observed cost, code activity, incidents, licences and head count, pointed at items in any view, and the findings where a view and the evidence disagree.',

@@ -21,11 +21,8 @@ portfolio views, or only one type.
 | --- | --- | --- |
 | **Product views** | customers, products and the product bricks they are built from | Productscape domains |
 | **Portfolio views** | capabilities, the application portfolio, standards, roadmap and governance | ea-factory architectures |
-| **Links** | how products and bricks map onto capabilities and applications, data assets onto data entities, customers onto stakeholders | authored in `links.json` |
+| **Links** | how products and bricks map onto capabilities and applications, data assets onto data entities, customers onto stakeholders; and how two views of the same type connect | authored in `links.json` |
 | **Evidence** | what is observed (cost, code activity, incidents, licences, head count), and where it contradicts a view | collected outside, stored in `evidence/` |
-
-Links currently go from product views to portfolio views. Links between two product views or
-two portfolio views are not supported yet.
 
 Add a product view per product domain with its own customers and teams. Add a portfolio view
 only where governance is separate, with its own owner and decision rights (a group and a
@@ -76,7 +73,7 @@ the check during toolkit development.
 ```text
 _config/unified-architectures/<id>/
   architecture.json  name, title, description, disclaimer and the views
-  links.json         brickLinks, productLinks, dataLinks, customerLinks, rules
+  links.json         brickLinks, productLinks, dataLinks, customerLinks, viewLinks, rules
   evidence/*.json    evidence files
 ```
 
@@ -125,6 +122,25 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 One link may point into several portfolio views. A brick may have several links, for example
 with a different confidence per portfolio; the other lists take one link per item.
 
+**Links between views of the same type** go in `viewLinks`, with `type`, `from`, `to`, and
+optionally `confidence` and `note`. Both ends are in different views.
+
+| `type` | Links | Meaning |
+| --- | --- | --- |
+| `same-as` | two items of the same kind | One real thing, modelled in both views |
+| `uses` | a product or brick to a product, brick or data asset; an application to an application or technology | `from` depends on something the other view owns |
+| `migrates-to` | an application to an application; a technology to a technology | `from` is replaced by `to` in the other portfolio |
+
+```json
+{"type": "same-as", "from": "subsidiary:app-ciam", "to": "group:app-ciam",
+ "note": "The subsidiary uses the group platform."}
+```
+
+`same-as` works across more than two views, but never makes two items of one view the same.
+Evidence on `same-as` applications is pooled: each record counts once, and both items show the
+total. A brick that is the same as a linked brick counts as linked. Keep `viewLinks` sparse:
+add one where it answers a question, not for every similar name.
+
 **Evidence** uses the Productscape evidence fragment format
 (`{config, fragments: [{id, type, title, description, facts, links, tags}]}`), with
 two additions:
@@ -151,6 +167,10 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Low licence utilisation | Active users are a small share of licensed seats |
 | No observed footprint | A live application has no evidence at all, in a portfolio view that has some |
 | Product and portfolio views disagree | A brick the product view invests in runs only on tolerate or eliminate applications, or runs partly on applications being eliminated |
+| Views rate the same item differently | One view marks a `same-as` item as leaving (migrate, eliminate, containment, retired, sunset, divest) and another does not |
+| Depends on something being retired | An item `uses` something its own view rates as leaving |
+| Migration does not add up | The target of `migrates-to` is itself leaving, or the item that migrates is still rated invest or tolerate |
+| Cost may be counted twice | Separate cost records point at the two sides of a `same-as` link, such as a platform and its recharge |
 | Links to review | A link has low confidence |
 
 Records that point at nothing are listed as unmapped.
@@ -161,6 +181,7 @@ Records that point at nothing are listed as unmapped.
 
 - fewer than two views, duplicate view IDs, or the same source used twice;
 - references without a known view, to unknown items, or to items of the wrong type;
+- view links inside one view, between views of different types, or that contradict each other;
 - unknown fields in links, and duplicate evidence IDs.
 
 It gives one warning per product view that lists the bricks with no link. `--strict` treats

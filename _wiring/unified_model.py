@@ -3,7 +3,7 @@
 It lives in _config/unified-architectures/<id>/:
 
   architecture.json  name, description and the views
-  links.json         authored links between product views and portfolio views
+  links.json         authored links between the views
   evidence/*.json    evidence fragments (Productscape fragment format plus `subjects`)
 
 The views are read, never written. There can be several of each type:
@@ -147,6 +147,16 @@ LINK_SHAPES = {
 }
 
 
+# links.json viewLinks: type -> [(allowed kinds of `from`, allowed kinds of `to`)]. Both ends are in different
+# views of the same type; same-as and migrates-to also need the same kind on both ends.
+ITEM_KINDS = (*PRODUCT_KINDS, 'capability', 'application', 'technology', 'data-entity', 'organization-unit', 'stakeholder')
+VIEW_LINK_TYPES = {
+    'same-as': [(ITEM_KINDS, ITEM_KINDS)],
+    'uses': [(('product', 'brick'), ('product', 'brick', 'data')), (('application',), ('application', 'technology'))],
+    'migrates-to': [(('application', 'technology'), ('application', 'technology'))],
+}
+
+
 class UnifiedArchitecture:
     def __init__(self, directory, docs_root):
         self.dir = Path(directory)
@@ -160,6 +170,7 @@ class UnifiedArchitecture:
         self.product_refs = {}   # ref -> kind
         self.elements = {}   # ref -> element, of all portfolio views
         self.links = {}
+        self.same = {}       # ref -> sorted refs of the same real thing, itself included (only for same-as items)
         self.rules = dict(DEFAULT_RULES)
         self.evidence = {'sources': [], 'fragments': []}
         self.media = {}
@@ -237,11 +248,14 @@ class UnifiedArchitecture:
                                'site': os.path.relpath(site, self.docs).replace(os.sep, '/') + '/',
                                'typeNames': loaded.get('typeNames', {})})
 
+    def kind(self, ref):
+        return self.product_refs.get(ref) or (self.elements.get(ref) or {}).get('type') if isinstance(ref, str) else None
+
     # ---------- reference checks ----------
 
     def check_ref(self, ref, kind, where):
         """kind is a product kind, a portfolio element type, or None for anything."""
-        actual = self.product_refs.get(ref) or (self.elements.get(ref) or {}).get('type') if isinstance(ref, str) else None
+        actual = self.kind(ref)
         if actual is None:
             view = ref.split(':', 1)[0] if isinstance(ref, str) and ':' in ref else None
             known = [v['id'] for v in self.views]
@@ -287,9 +301,11 @@ class UnifiedArchitecture:
                         self.check_ref(item['owner'], 'organization-unit', f'{where}.owner')
                     if item.get('managementMode', 'product') not in MANAGEMENT_MODES:
                         self.error(where, f'managementMode must be one of {MANAGEMENT_MODES}')
+        self.load_view_links(links.get('viewLinks', []) or [])
         self.rules.update(links.get('rules') or {})
         # One warning per product view, so an architecture with many views stays readable.
         linked = {item.get('brick') for item in self.links['brickLinks']}
+        linked |= {ref for brick in linked for ref in self.same.get(brick, ())}
         if any(v['type'] == 'portfolio' for v in self.views):
             for view in self.views:
                 bricks = [b for b in self.items['bricks'] if b['view'] == view['id']]
@@ -297,6 +313,54 @@ class UnifiedArchitecture:
                 if missing and not view['partialLinks']:
                     self.warn('links.json', f'{view["id"]}: {len(missing)} of {len(bricks)} bricks have no link to a portfolio view: '
                                             + ', '.join(missing))
+
+    def load_view_links(self, view_links):
+        """Links between two product views or two portfolio views."""
+        self.links['viewLinks'] = view_links
+        seen, groups = set(), {}
+        for i, item in enumerate(view_links):
+            where = f'links.json viewLinks[{i}]'
+            for field in sorted(set(item) - {'type', 'from', 'to', 'confidence', 'note'}):
+                self.error(where, f'unknown field {field!r}')
+            if item.get('confidence', 'high') not in CONFIDENCE:
+                self.error(where, f'confidence must be one of {CONFIDENCE}')
+            kind, start, end = item.get('type'), item.get('from'), item.get('to')
+            if kind not in VIEW_LINK_TYPES:
+                self.error(where, f'type must be one of {tuple(VIEW_LINK_TYPES)}')
+                continue
+            self.check_ref(start, None, f'{where}.from')
+            self.check_ref(end, None, f'{where}.to')
+            kinds = self.kind(start), self.kind(end)
+            if None in kinds:
+                continue
+            if start.split(':')[0] == end.split(':')[0]:
+                self.error(where, 'from and to must be in different views; model links inside a view in that view')
+                continue
+            if (kinds[0] in PRODUCT_KINDS) != (kinds[1] in PRODUCT_KINDS):
+                self.error(where, 'from and to must be in views of the same type; use brickLinks, productLinks, dataLinks '
+                                  'or customerLinks between a product view and a portfolio view')
+                continue
+            if not any(kinds[0] in a and kinds[1] in b for a, b in VIEW_LINK_TYPES[kind]) or (kind != 'uses' and kinds[0] != kinds[1]):
+                self.error(where, f'{kind} cannot link {kinds[0]} to {kinds[1]}')
+                continue
+            key = (kind, *(sorted((start, end)) if kind == 'same-as' else (start, end)))
+            if key in seen:
+                self.error(where, f'duplicate {kind} link')
+                continue
+            if kind == 'migrates-to' and (kind, end, start) in seen:
+                self.error(where, 'the two items migrate to each other')
+            seen.add(key)
+            if kind == 'same-as':
+                merged = groups.get(start, {start}) | groups.get(end, {end})
+                groups.update((ref, merged) for ref in merged)
+        for group in {tuple(sorted(g)) for g in groups.values()}:
+            views = [ref.split(':')[0] for ref in group]
+            if len(set(views)) < len(views):
+                self.error('links.json viewLinks', f'same-as links make two items of one view the same: {", ".join(group)}')
+        self.same = {ref: sorted(group) for ref, group in groups.items()}
+        for kind, start, end in sorted(seen):
+            if kind != 'same-as' and end in self.same.get(start, ()):
+                self.error('links.json viewLinks', f'{start} cannot be both same-as and {kind} {end}')
 
     # ---------- evidence ----------
 
@@ -330,7 +394,7 @@ class UnifiedArchitecture:
 
     def payload(self):
         return {'architecture': {'id': self.id, **{k: v for k, v in self.config.items() if k != 'views'}},
-                'views': self.views, **self.items, 'elements': self.elements, 'links': self.links,
+                'views': self.views, **self.items, 'elements': self.elements, 'links': self.links, 'same': self.same,
                 'rules': self.rules, 'evidence': self.evidence, 'reconciliation': reconcile(self)}
 
 
@@ -352,6 +416,56 @@ def monthly_cost(facts):
     return 0
 
 
+# Ratings that say an item is going away, per kind: (property, leaving values, growing values).
+STANCE = {
+    'application': ('time', ('migrate', 'eliminate'), ('invest',)),
+    'technology': ('standardStatus', ('containment', 'retired'), ('standard', 'emerging')),
+    'brick': ('status', ('sunset', 'divest'), ('invest', 'explore')),
+}
+
+
+def reconcile_view_links(architecture, items, finding):
+    """Claims of two views about the same thing, or about something one takes from the other. No evidence needed."""
+    views = {v['id']: v['title'] for v in architecture.views}
+
+    def rating(ref):
+        item, kind = items[ref], architecture.kind(ref)
+        if kind not in STANCE:
+            return None, ''
+        field, leaving, growing = STANCE[kind]
+        value = item.get('props', item).get(field) or ''
+        if item.get('props', {}).get('lifecycle') == 'retired':
+            return 'leaving', 'retired'
+        return ('leaving' if value in leaving else 'growing' if value in growing else 'keeping' if value else None), value
+
+    label = lambda ref: f'{items[ref]["name"]} ({views[ref.split(":")[0]]})'
+    for group in sorted({tuple(g) for g in architecture.same.values()}):
+        ratings = {ref: rating(ref) for ref in group}
+        leaving = [ref for ref in group if ratings[ref][0] == 'leaving']
+        staying = [ref for ref in group if ratings[ref][0] in ('growing', 'keeping')]
+        if leaving and staying:
+            severity = 'high' if any(ratings[ref][0] == 'growing' for ref in staying) else 'medium'
+            claims = '; '.join(f'{views[ref.split(":")[0]]} rates it {ratings[ref][1]}' for ref in group if ratings[ref][0])
+            finding('rating', severity, leaving[0], 'Views disagree about the same item',
+                    f'{claims}. One plan retires what the other relies on.', related=[r for r in group if r != leaving[0]])
+    for link in architecture.links['viewLinks']:
+        start, end, kind = link['from'], link['to'], link['type']
+        (start_stance, start_value), (end_stance, end_value) = rating(start), rating(end)
+        if kind == 'migrates-to':
+            if end_stance == 'leaving':
+                finding('migration', 'high', start, 'Migration target is itself leaving',
+                        f'{label(start)} migrates to {label(end)}, which is rated {end_value}.', related=[end])
+            if start_stance in ('growing', 'keeping'):
+                finding('migration', 'medium', start, 'Migration not reflected in the rating',
+                        f'{label(start)} migrates to {label(end)}, but is still rated {start_value}.', related=[end])
+        if kind == 'uses' and end_stance == 'leaving' and start_stance != 'leaving':
+            finding('dependency', 'high' if start_stance == 'growing' else 'medium', start, 'Depends on something another view retires',
+                    f'{label(start)} uses {label(end)}, which is rated {end_value}.', related=[end])
+        if link.get('confidence') == 'low':
+            finding('mapping', 'low', start, 'Low-confidence link',
+                    link.get('note') or f'The {kind} link to {label(end)} needs review.', related=[end])
+
+
 def reconcile(architecture):
     """Observed facts per application, coverage, orphans, and findings where a view's claim
     and the evidence (or the two views) disagree. Each finding is a question for an owner."""
@@ -360,12 +474,18 @@ def reconcile(architecture):
     apps = [e for e in elements if elements[e]['type'] == 'application']
     observed = {app: {'monthlyCost': 0, 'commits90d': 0, 'repos': 0, 'p1Incidents90d': 0, 'seats': 0,
                       'activeUsers90d': 0, 'fragments': [], 'teams': []} for app in apps}
+    same = lambda ref: architecture.same.get(ref, [ref])
+    # What is observed about one real thing, whichever view's item a record points at; shared by its same-as items.
+    pooled = {app: observed[app] for app in apps}
+    for group in {tuple(same(app)) for app in apps if len(same(app)) > 1}:
+        pooled.update(dict.fromkeys(group, {**observed[group[0]], 'fragments': [], 'teams': []}))
+    cost_records = {}  # app -> records with a cost that point at it
     coverage = {'cost': {'mapped': 0, 'total': 0}, 'commits': {'mapped': 0, 'total': 0}, 'fragments': {'mapped': 0, 'total': 0}}
     orphans, findings = [], []
 
-    def finding(kind, severity, subject, title, detail, evidence=()):
+    def finding(kind, severity, subject, title, detail, evidence=(), related=()):
         findings.append({'kind': kind, 'severity': severity, 'subject': subject, 'title': title, 'detail': detail,
-                         'evidence': list(evidence)})
+                         'evidence': list(evidence), **({'related': list(related)} if related else {})})
 
     for fragment in architecture.evidence['fragments']:
         facts = fact_values(fragment)
@@ -384,19 +504,28 @@ def reconcile(architecture):
         if app_subjects:
             coverage['cost']['mapped'] += cost
             coverage['commits']['mapped'] += commits
-        for app in app_subjects:
-            props, o = elements[app]['props'], observed[app]
+        # Cost is shared between the things a record points at; two same-as items are one thing.
+        things = {same(app)[0] for app in app_subjects}
+        targets = [observed[app] for app in app_subjects]
+        targets += [pooled[thing] for thing in sorted(things) if pooled[thing] is not observed[thing]]
+        for o in targets:
             o['fragments'].append(fragment['id'])
-            o['monthlyCost'] += cost / len(app_subjects)
+            o['monthlyCost'] += cost / len(things)
             o['commits90d'] += commits
             for key in ('p1Incidents90d', 'seats', 'activeUsers90d'):
                 o[key] += facts.get(key, 0) or 0
             if fragment.get('type') == 'source-code-repository':
                 o['repos'] += 1
+                if facts.get('team') and facts['team'] not in o['teams']:
+                    o['teams'].append(facts['team'])
+        for app in app_subjects:
+            props = elements[app]['props']
+            if cost:
+                cost_records.setdefault(app, []).append(fragment['id'])
+            if fragment.get('type') == 'source-code-repository':
                 team = facts.get('team')
-                if team and team not in o['teams']:
-                    o['teams'].append(team)
-                if team and props.get('ownerId') and team != props['ownerId']:
+                if team and props.get('ownerId') and team not in same(props['ownerId']) \
+                        and not any(peer != app and peer.split(':')[0] == team.split(':')[0] for peer in same(app)):
                     finding('ownership', 'medium', app, f'{fragment.get("title")} is built by another unit',
                             f'The portfolio view says {name(props["ownerId"])} owns {name(app)}; '
                             f'the commits come from {name(team)}.', [fragment['id']])
@@ -423,8 +552,7 @@ def reconcile(architecture):
     evidenced = {elements[app]['view'] for app in apps if observed[app]['fragments']}
     for app in apps:
         props, o = elements[app]['props'], observed[app]
-        o['monthlyCost'] = round(o['monthlyCost'])
-        if elements[app]['view'] in evidenced and props.get('lifecycle') not in ('planned', 'retired') and not o['fragments']:
+        if elements[app]['view'] in evidenced and props.get('lifecycle') not in ('planned', 'retired') and not pooled[app]['fragments']:
             finding('footprint', 'low', app, 'No observed footprint',
                     'No cost, code, licence or incident evidence points at this application; '
                     'it may be missing from the evidence, or no longer exist.')
@@ -441,6 +569,18 @@ def reconcile(architecture):
             finding('licence', 'low', app, 'Low licence utilisation',
                     f'{o["activeUsers90d"]:,} of {o["seats"]:,} seats active in 90 days '
                     f'({o["activeUsers90d"] / o["seats"]:.0%}).', o['fragments'])
+
+    for group in sorted({tuple(g) for g in architecture.same.values()}):
+        # Different records on both sides may be one cost seen twice, such as a platform and its recharge.
+        priced = [app for app in group if cost_records.get(app)]
+        if len(priced) > 1 and not set.intersection(*(set(cost_records[app]) for app in priced)):
+            records = sorted({record for app in priced for record in cost_records[app]})
+            finding('double-cost', 'medium', priced[0], 'Cost may be counted twice',
+                    f'Separate cost records point at {name(priced[0])} in {len(priced)} views. If one is a recharge of the other, '
+                    'the total counts it twice; keep one, or point a single record at both.', records, related=priced[1:])
+
+    items = {**elements, **{item['ref']: item for key in PRODUCT_KINDS.values() for item in architecture.items[key]}}
+    reconcile_view_links(architecture, items, finding)
 
     # Product views against portfolio views; no evidence needed.
     for brick in architecture.items['bricks']:
@@ -465,5 +605,7 @@ def reconcile(architecture):
     for item in coverage.values():
         item['mapped'], item['total'] = round(item['mapped']), round(item['total'])
     orphans.sort(key=lambda o: -(o['monthlyCost'] or 0))
-    return {'observed': {k: v for k, v in observed.items() if v['fragments']}, 'coverage': coverage,
+    for o in {id(o): o for o in pooled.values()}.values():
+        o['monthlyCost'] = round(o['monthlyCost'])
+    return {'observed': {k: v for k, v in pooled.items() if v['fragments']}, 'coverage': coverage,
             'orphans': orphans, 'findings': findings}

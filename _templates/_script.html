@@ -31,13 +31,19 @@
         }
         const COLORS = {
             time: {invest: '#16a34a', tolerate: '#d97706', migrate: '#2563eb', eliminate: '#dc2626'},
-            status: {invest: '#16a34a', sustaining: '#2563eb', divest: '#dc2626'},
+            status: {invest: '#16a34a', sustaining: '#2563eb', explore: '#7c3aed', sunset: '#d97706', divest: '#dc2626'},
             lifecycle: {planned: '#7c3aed', active: '#16a34a', 'phasing-out': '#d97706', retired: '#9ca3af'},
+            standard: {standard: '#16a34a', emerging: '#7c3aed', containment: '#d97706', retired: '#dc2626'},
             confidence: {high: '#16a34a', medium: '#d97706', low: '#dc2626'},
         };
         const pill = (vocab, value) => value ? `<span class="pill" style="--pill:${(COLORS[vocab] || {})[value] || '#64748b'}">${esc(value)}</span>` : '';
         const money = value => 'EUR ' + Math.round(value || 0).toLocaleString('en-US');
         const compact = value => value >= 1e6 ? (value / 1e6).toFixed(1) + 'M' : value >= 1e3 ? Math.round(value / 1e3) + 'k' : String(Math.round(value || 0));
+        /* Items linked by same-as are one real thing: count it once when adding up. */
+        const sameAs = ref => (D.same[ref] || []).filter(x => x !== ref);
+        const distinct = refs => [...new Map(refs.map(ref => [(D.same[ref] || [ref])[0], ref])).values()];
+        const viewLinksOf = ref => D.links.viewLinks.filter(l => l.from === ref || l.to === ref);
+        const rating = ref => { const i = item(ref) || {}, p = i.props || {}; return pill('time', p.time) + pill('standard', p.standardStatus) + pill('status', i.status); };
         const observed = id => D.reconciliation.observed[id] || null;
         const setText = (id, html) => { const node = document.getElementById(id); if (node) node.innerHTML = html; };
 
@@ -97,7 +103,7 @@
         }
         const footer = () => setText('footer', `<div class="footer">${esc(D.architecture.disclaimer || '')}<br>${D.views.map(v => `${esc(v.title)}: ${esc(v.name)} (${v.type === 'product' ? 'Productscape' : 'ea-factory'})`).join(' · ')}. Built with unified-architecture-factory.</div>`);
 
-        return {D, ROOT, P, views, viewsOf, viewOf, several, esc, ofType, item, productItem, typeName, url, siteUrl, viewUrl, chip, pill, money, compact, observed,
+        return {D, ROOT, P, views, viewsOf, viewOf, several, esc, ofType, item, productItem, typeName, url, siteUrl, viewUrl, chip, pill, rating, sameAs, distinct, viewLinksOf, money, compact, observed,
             setText, icon, VIEW, nav, hero, tabs, footer};
     })();
 </script>

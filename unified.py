@@ -95,7 +95,7 @@ def new_architecture(args):
         'name': name, 'title': f'{name} unified architecture',
         'description': args.description or f'{name}: {len(views)} views, linked.', 'disclaimer': '', 'views': views})
     write_json(destination / 'links.json', {'description': '', 'brickLinks': [], 'productLinks': [], 'dataLinks': [],
-                                            'customerLinks': [], 'rules': {}})
+                                            'customerLinks': [], 'viewLinks': [], 'rules': {}})
     (destination / 'evidence').mkdir()
     print(f'Created {destination}\nAuthor links.json next; validate lists the product bricks that have no link yet.')
 

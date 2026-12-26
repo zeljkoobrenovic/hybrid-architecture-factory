@@ -22,7 +22,9 @@
         .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
         .three > div { border-radius: 8px; padding: 6px 8px; font-size: 12.5px; background: var(--surface); border-top: 3px solid var(--c); }
         .three h5 { margin: 0 0 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 500; }
-        .three .chip { white-space: normal; }
+        .three .chip { white-space: normal; border-radius: 12px; display: inline-block; }
+        .three .chip::before { display: inline-block; margin-right: 5px; }
+        .three .chip small { display: block; border: 0; padding-left: 12px; }
         .ev { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
         .source h3 { margin: 0 0 2px; font-size: 17px; font-weight: 500; }
         .source .what { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
@@ -48,7 +50,7 @@
     </div>
     <section class="panel" id="panel_checks">
         <div class="meters" id="meters"></div>
-        <p class="lead">Rules compare each view's claims with the evidence (lifecycle, cost, standards, hosting, ownership, health, licences, footprint) and product views with portfolio views (product status against TIME ratings). Each finding is a question for an owner, not a verdict.</p>
+        <p class="lead">Rules compare each view's claims with the evidence (lifecycle, cost, standards, hosting, ownership, health, licences, footprint) and views with each other (product status against TIME ratings, and items linked between views). Each finding is a question for an owner, not a verdict.</p>
         <div class="toolbar"><div class="segmented" id="sev"></div><input type="search" id="fq" placeholder="Filter findings..."></div>
         <div class="kinds" id="kinds"></div>
         <div class="grid" style="--min: 460px" id="findings"></div>
@@ -88,24 +90,26 @@ ${script}
         meter('Records linked', C.fragments.mapped, C.fragments.total, String, 'records point at something in a view'));
     const KIND = {lifecycle: 'Retiring yet actively developed', cost: 'Cost rising on retiring systems', health: 'Unhealthy applications',
         standards: 'Development on containment standards', hosting: 'Hosting differs from the model', ownership: 'Built by another unit',
-        alignment: 'Product and portfolio views disagree', licence: 'Low licence utilisation', footprint: 'No observed footprint', mapping: 'Links to review'};
+        alignment: 'Product and portfolio views disagree', licence: 'Low licence utilisation', footprint: 'No observed footprint', mapping: 'Links to review',
+        rating: 'Views rate the same item differently', dependency: 'Depends on something being retired', migration: 'Migration does not add up', 'double-cost': 'Cost may be counted twice'};
     const SEV = {high: '#dc2626', medium: '#d97706', low: '#94a3b8'};
     const unique = list => [...new Set(list)];
     const appsBehind = brick => unique(D.links.brickLinks.filter(l => l.brick === brick).flatMap(l => l.applications || []));
     const bricksBehind = app => unique(D.links.brickLinks.filter(l => (l.applications || []).includes(app)).map(l => l.brick));
-    function threeColumns(subject) {
+    function threeColumns(subject, related) {
         const col = (view, title, body) => `<div style="--c:${A.VIEW[view].hex}"><h5>${title}</h5>${body}</div>`;
         const item = A.productItem(subject);
+        const others = related.map(x => A.chip(x) + ' ' + A.rating(x)).join(' ');
         if (item) {
             const apps = appsBehind(subject);
-            const obs = apps.reduce((t, a) => { const o = A.observed(a) || {}; return {cost: t.cost + (o.monthlyCost || 0), commits: t.commits + (o.commits90d || 0)}; }, {cost: 0, commits: 0});
-            return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status))}` +
+            const obs = A.distinct(apps).reduce((t, a) => { const o = A.observed(a) || {}; return {cost: t.cost + (o.monthlyCost || 0), commits: t.commits + (o.commits90d || 0)}; }, {cost: 0, commits: 0});
+            return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status) + others)}` +
                 col('portfolio', 'Portfolio view', apps.map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')) +
                 col('evidence', 'Observed', `${A.compact(obs.cost)} / month · ${obs.commits} commits`) + '</div>';
         }
         const e = A.P[subject] || {props: {}}, o = A.observed(subject);
         return `<div class="three">${col('product', 'Product view', bricksBehind(subject).map(b => A.chip(b)).join('') || '<span class="muted">behind no brick</span>')}` +
-            col('portfolio', 'Portfolio view', A.chip(subject) + ' ' + A.pill('time', e.props.time) + A.pill('lifecycle', e.props.lifecycle)) +
+            col('portfolio', 'Portfolio view', A.chip(subject) + ' ' + A.pill('time', e.props.time) + A.pill('standard', e.props.standardStatus) + A.pill('lifecycle', e.props.lifecycle) + others) +
             col('evidence', 'Observed', o ? `${A.money(o.monthlyCost)} / month · ${o.commits90d} commits · ${o.p1Incidents90d} P1` : '<span class="muted">nothing</span>') + '</div>';
     }
     let severity = 'all', kind = '';
@@ -117,7 +121,7 @@ ${script}
         const q = document.getElementById('fq').value.trim().toLowerCase();
         A.setText('findings', R.findings.filter(f => (severity === 'all' || f.severity === severity) && (!kind || f.kind === kind) && (!q || JSON.stringify(f).toLowerCase().includes(q))).map(f =>
             `<div class="card finding" style="--sev:${SEV[f.severity]}"><div class="meta"><span class="sev ${f.severity}">${f.severity}</span><span>${A.esc(KIND[f.kind] || f.kind)}</span></div>` +
-            `<h3>${A.esc(f.title)}</h3><p>${A.esc(f.detail)}</p>${threeColumns(f.subject)}` +
+            `<h3>${A.esc(f.title)}</h3><p>${A.esc(f.detail)}</p>${threeColumns(f.subject, f.related || [])}` +
             (f.evidence.length ? `<div class="ev">Evidence: ${f.evidence.map(id => `<code>${A.esc(id)}</code>`).join(' ')}</div>` : '') + '</div>').join('') ||
             '<div class="empty-note">No findings match.</div>');
     }
