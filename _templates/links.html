@@ -35,6 +35,12 @@
         .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--ink-soft); }
         .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--c); vertical-align: middle; margin-right: 5px; }
         .legend i.dash { border-top-style: dashed; }
+        table.matrix { width: auto; }
+        table.matrix th, table.matrix td { text-align: center; }
+        table.matrix th:first-child { text-align: left; }
+        table.matrix td.on { background: var(--links-soft); font-weight: 500; }
+        table.matrix td.self { background: var(--surface); }
+        table.matrix td small { display: block; font-size: 10.5px; color: var(--muted); font-weight: 400; }
         .gaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
         .gaps h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
         .item .vw { font-size: 10.5px; color: var(--muted); }
@@ -92,16 +98,22 @@
 ${script}
 <script>
     const D = A.D, L = D.links;
+    /* With views of one type only, there is nothing to cross: only the links between them remain. */
+    const both = A.viewsOf('product').length > 0 && A.viewsOf('portfolio').length > 0;
     A.nav('links');
     const capsLinked = new Set(L.brickLinks.flatMap(l => l.capabilities || []));
     const appsLinked = new Set(L.brickLinks.flatMap(l => l.applications || []));
     const bricksLinked = new Set(L.brickLinks.map(l => l.brick));
     const allCaps = A.ofType('capability').filter(c => c.parent);
     const allApps = A.ofType('application');
+    const toReview = [...L.brickLinks, ...L.viewLinks].filter(l => (l.confidence || 'high') !== 'high').length;
     A.hero({view: 'links', badge: 'Between the views', title: 'Links',
-        subtitle: 'How product-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders), and how views of the same type connect.',
-        stats: [[`${bricksLinked.size}/${D.bricks.length}`, 'bricks linked'], [`${capsLinked.size}/${allCaps.length}`, 'capabilities behind a brick'],
-            [`${appsLinked.size}/${allApps.length}`, 'applications behind a brick'], [[...L.brickLinks, ...L.viewLinks].filter(l => (l.confidence || 'high') !== 'high').length, 'links to review']]});
+        subtitle: !both ? `How the ${D.views[0].type}-centric views connect: what one view uses from another, and what they share.` : 'How product-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders), and how views of the same type connect.',
+        stats: both
+            ? [[`${bricksLinked.size}/${D.bricks.length}`, 'bricks linked'], [`${capsLinked.size}/${allCaps.length}`, 'capabilities behind a brick'],
+                [`${appsLinked.size}/${allApps.length}`, 'applications behind a brick'], [toReview, 'links to review']]
+            : [[D.views.length, 'views'], ...[['uses', 'dependencies'], ['same-as', 'shared items'], ['migrates-to', 'migrations']]
+                .map(([type, label]) => [L.viewLinks.filter(l => l.type === type).length, label]).filter(x => x[0]), [toReview, 'links to review']]});
 
     // ---------- crosswalk ----------
     /* Items are identified by their ref, so equal IDs in different views never mix. */
@@ -276,7 +288,21 @@ ${script}
 
     // ---------- between views ----------
     const RELATIONS = [['same-as', 'The same thing in two views', 'same as'], ['uses', 'Used from another view', 'uses'], ['migrates-to', 'Replaced by an item in another view', 'migrates to']];
-    A.setText('between', RELATIONS.map(([type, title, verb]) => {
+    /* Who uses whom, view by view; useful from three views of a type. */
+    const matrix = type => {
+        const uses = L.viewLinks.filter(l => l.type === 'uses' && A.viewOf(l.from).type === type);
+        const list = A.viewsOf(type).filter(v => uses.some(l => [l.from, l.to].some(x => A.viewOf(x) === v)));
+        if (list.length < 3) return '';
+        const cell = (a, b) => {
+            if (a === b) return '<td class="self"></td>';
+            const found = uses.filter(l => A.viewOf(l.from) === a && A.viewOf(l.to) === b);
+            const unsure = found.filter(l => (l.confidence || 'high') !== 'high').length;
+            return found.length ? `<td class="on" title="${A.esc(found.map(l => A.item(l.from).name + ' uses ' + A.item(l.to).name).join('\n'))}">${found.length}${unsure ? `<small>${unsure} to review</small>` : ''}</td>` : '<td></td>';
+        };
+        return `<div class="section-title">Which ${type} view uses which</div><table class="data matrix"><thead><tr><th>uses →</th>${list.map(v => `<th>${A.esc(v.title)}</th>`).join('')}</tr></thead><tbody>` +
+            list.map(a => `<tr><th>${A.esc(a.title)}</th>${list.map(b => cell(a, b)).join('')}</tr>`).join('') + '</tbody></table>';
+    };
+    A.setText('between', ['product', 'portfolio'].map(matrix).join('') + ['uses', 'migrates-to', 'same-as'].map(type => RELATIONS.find(r => r[0] === type)).map(([type, title, verb]) => {
         const list = L.viewLinks.filter(l => l.type === type);
         const cell = ref => `<td>${A.chip(ref)} ${A.rating(ref)}<div class="small muted">${A.esc(A.typeName(ref))}</div></td>`;
         return list.length ? `<div class="section-title">${title} (${list.length})</div>` + table(['Item', '', 'Item in another view', 'Confidence', 'Note'], list.map(l =>
@@ -298,7 +324,8 @@ ${script}
         gapCard('Product-only bricks', 'Bricks with no portfolio counterpart yet.', brickOnly, b => A.chip(b.ref)),
     ].join(''));
 
-    A.tabs('tabs', A.viewsOf('product').length && A.viewsOf('portfolio').length ? 'crosswalk' : 'between');
+    if (!both) ['crosswalk', 'products', 'data', 'customers', 'gaps'].forEach(tab => { document.querySelector(`[data-tab="${tab}"]`).remove(); document.getElementById('panel_' + tab).hidden = true; });
+    A.tabs('tabs', both ? 'crosswalk' : 'between');
     drawColumns();
     detail();
     A.footer();

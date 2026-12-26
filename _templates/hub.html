@@ -73,7 +73,7 @@ ${script}
     const linkCount = Object.values(D.links).reduce((n, list) => n + list.length, 0);
     const high = R.findings.filter(f => f.severity === 'high').length;
     A.setText('stats', [[D.views.length, 'views'], [D.products.length, 'products'], [A.ofType('application').length, 'applications'], [linkCount, 'links'],
-        [D.evidence.fragments.length, 'evidence records'], [high, 'high findings']].map(([v, l]) => `<span class="stat"><b>${v}</b> ${l}</span>`).join(''));
+        [D.evidence.fragments.length, 'evidence records'], [high, 'high findings']].filter(([v, l]) => v || !['applications', 'evidence records', 'high findings', 'products'].includes(l)).map(([v, l]) => `<span class="stat"><b>${v}</b> ${l}</span>`).join(''));
 
     // ---------- how the views fit together ----------
     (function diagram() {
@@ -104,16 +104,19 @@ ${script}
     })();
 
     // ---------- the four view cards ----------
-    /* With no links to a portfolio view, draw the links between views of one type instead. */
+    /* With no links to a portfolio view, draw which view uses which instead (or which views share items). */
     function viewLinksPreview() {
-        const from = [...new Set(D.links.viewLinks.map(l => l.from))], to = [...new Set(D.links.viewLinks.map(l => l.to))];
-        const y = (i, n) => n < 2 ? 115 : 26 + i * 178 / (n - 1);
-        return '<svg viewBox="0 0 640 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + D.links.viewLinks.map(l => {
-            const a = y(from.indexOf(l.from), from.length), b = y(to.indexOf(l.to), to.length);
-            return `<path d="M200 ${a} C 320 ${a}, 320 ${b}, 440 ${b}" fill="none" stroke="#0f766e" stroke-opacity=".45"/>`;
-        }).join('') + [[from, 200, 'end', -10], [to, 440, 'start', 10]].map(([list, x, anchor, dx]) => list.map((ref, i) =>
-            `<circle cx="${x}" cy="${y(i, list.length)}" r="4" fill="${A.VIEW[A.viewOf(ref).type].hex}"/>` +
-            (list.length < 13 ? `<text x="${x + dx}" y="${y(i, list.length) + 4}" font-size="11" text-anchor="${anchor}" fill="#475569">${A.esc(A.item(ref).name.slice(0, 32))}</text>` : '')).join('')).join('') + '</svg>';
+        const uses = D.links.viewLinks.filter(l => l.type === 'uses'), pairs = {};
+        (uses.length ? uses : D.links.viewLinks).forEach(l => { const key = A.viewOf(l.from).id + ' ' + A.viewOf(l.to).id; pairs[key] = (pairs[key] || 0) + 1; });
+        const ends = Object.keys(pairs).map(key => key.split(' '));
+        const from = D.views.filter(v => ends.some(e => e[0] === v.id)), to = D.views.filter(v => ends.some(e => e[1] === v.id));
+        const y = (list, id) => list.length < 2 ? 115 : 34 + list.findIndex(v => v.id === id) * 170 / (list.length - 1);
+        const names = (list, x, anchor, dx) => list.map(v => `<circle cx="${x}" cy="${y(list, v.id)}" r="4.5" fill="${A.VIEW[v.type].hex}"/>` +
+            `<text x="${x + dx}" y="${y(list, v.id) + 4}" font-size="13" text-anchor="${anchor}" fill="#475569">${A.esc(v.title.slice(0, 26))}</text>`).join('');
+        return '<svg viewBox="0 0 640 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + ends.map(([a, b]) => {
+            const ya = y(from, a), yb = y(to, b);
+            return `<path d="M210 ${ya} C 320 ${ya}, 320 ${yb}, 430 ${yb}" fill="none" stroke="#0f766e" stroke-opacity=".5" stroke-width="${1 + pairs[a + ' ' + b] * .6}"/>`;
+        }).join('') + names(from, 210, 'end', -11) + names(to, 430, 'start', 11) + `<text x="320" y="14" font-size="11" text-anchor="middle" fill="#475569">${uses.length ? 'uses' : 'shares with'}</text></svg>`;
     }
     function linksPreview() {
         if (!D.links.brickLinks.length && D.links.viewLinks.length) return viewLinksPreview();
@@ -140,6 +143,7 @@ ${script}
         return s + '</svg>';
     }
     function evidencePreview() {
+        if (!D.evidence.fragments.length) return '<span class="muted">No evidence collected yet</span>';
         const bySource = D.evidence.sources.map(src => {
             const frags = D.evidence.fragments.filter(f => f.source === src.file);
             return {name: src.file.replace('.json', ''), n: frags.length, mapped: frags.filter(f => (f.subjects || []).length).length};
@@ -155,7 +159,7 @@ ${script}
         });
         return s + '</svg>';
     }
-    const coverage = R.coverage;
+    const coverage = R.coverage, both = A.viewsOf('product').length > 0 && A.viewsOf('portfolio').length > 0;
     const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
     const portfolioOnlyApps = A.ofType('application').filter(a => !D.links.brickLinks.some(l => (l.applications || []).includes(a.ref))).length;
     const card = (view, href, preview, kicker, question, desc, counts, open, title = A.VIEW[view].title) =>
@@ -181,8 +185,9 @@ ${script}
     };
     A.setText('views', [
         ...['product', 'portfolio'].flatMap(A.viewsOf).map(viewCard),
-        card('links', 'links/index.html', linksPreview(), 'Between the views', 'How do products map onto the portfolio?',
-            'Authored links from products and bricks to capabilities and applications, data assets to data entities, and customers to stakeholders, and links between views of the same type, each with a confidence level. What has no link is managed in one view only.',
+        card('links', 'links/index.html', linksPreview(), 'Between the views', both ? 'How do products map onto the portfolio?' : 'How do these views connect?',
+            !both ? 'Authored links between the views: what one uses from another, what is the same thing in both, and what migrates, each with a confidence level.' : 'Authored links from products and bricks to capabilities and applications, data assets to data entities, and customers to stakeholders, and links between views of the same type, each with a confidence level. What has no link is managed in one view only.',
+            !both ? ['uses', 'same-as', 'migrates-to'].map(type => [D.links.viewLinks.filter(l => l.type === type).length, type]).filter(x => x[0]) :
             [[D.links.brickLinks.length, 'brick links'], [D.links.productLinks.length, 'product links'], [D.links.dataLinks.length, 'data links'], [portfolioOnlyApps, 'portfolio-only apps'],
                 ...(D.links.viewLinks.length ? [[D.links.viewLinks.length, 'between views']] : [])],
             'Open the links'),
@@ -194,6 +199,7 @@ ${script}
 
     // ---------- headlines ----------
     document.getElementById('headlines_title').hidden = !R.findings.length;
+    if (!R.findings.some(f => f.severity !== 'low')) A.setText('headlines_title', 'Questions to settle');
     const kinds = {};
     R.findings.forEach(f => (kinds[f.kind] = kinds[f.kind] || []).push(f));
     const pick = R.findings.filter(f => f.severity === 'high').reduce((list, f) => list.some(x => x.kind === f.kind) ? list : [...list, f], []);

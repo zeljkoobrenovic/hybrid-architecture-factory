@@ -85,7 +85,7 @@ ${script}
     const C = R.coverage;
     const meter = (label, mapped, total, fmt, what) => `<div class="card meter"><div class="lbl"><span>${label}</span><b>${pct(mapped, total)}%</b></div>` +
         `<div class="bar"><i style="width:${pct(mapped, total)}%"></i></div><div class="small muted" style="margin-top:6px">${fmt(mapped)} of ${fmt(total)} ${what}</div></div>`;
-    A.setText('meters', meter('Run cost explained', C.cost.mapped, C.cost.total, A.money, 'a month points at a modelled application') +
+    if (E.fragments.length) A.setText('meters', meter('Run cost explained', C.cost.mapped, C.cost.total, A.money, 'a month points at a modelled application') +
         meter('Code changes explained', C.commits.mapped, C.commits.total, v => v.toLocaleString('en-US'), 'commits (90 days) point at a modelled application') +
         meter('Records linked', C.fragments.mapped, C.fragments.total, String, 'records point at something in a view'));
     const KIND = {lifecycle: 'Retiring yet actively developed', cost: 'Cost rising on retiring systems', health: 'Unhealthy applications',
@@ -105,7 +105,7 @@ ${script}
             const obs = A.distinct(apps).reduce((t, a) => { const o = A.observed(a) || {}; return {cost: t.cost + (o.monthlyCost || 0), commits: t.commits + (o.commits90d || 0)}; }, {cost: 0, commits: 0});
             return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status) + others)}` +
                 col('portfolio', 'Portfolio view', apps.map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')) +
-                col('evidence', 'Observed', `${A.compact(obs.cost)} / month · ${obs.commits} commits`) + '</div>';
+                col('evidence', 'Observed', apps.some(A.observed) ? `${A.compact(obs.cost)} / month · ${obs.commits} commits` : '<span class="muted">nothing</span>') + '</div>';
         }
         const e = A.P[subject] || {props: {}}, o = A.observed(subject);
         return `<div class="three">${col('product', 'Product view', bricksBehind(subject).map(b => A.chip(b)).join('') || '<span class="muted">behind no brick</span>')}` +
@@ -123,7 +123,7 @@ ${script}
             `<div class="card finding" style="--sev:${SEV[f.severity]}"><div class="meta"><span class="sev ${f.severity}">${f.severity}</span><span>${A.esc(KIND[f.kind] || f.kind)}</span></div>` +
             `<h3>${A.esc(f.title)}</h3><p>${A.esc(f.detail)}</p>${threeColumns(f.subject, f.related || [])}` +
             (f.evidence.length ? `<div class="ev">Evidence: ${f.evidence.map(id => `<code>${A.esc(id)}</code>`).join(' ')}</div>` : '') + '</div>').join('') ||
-            '<div class="empty-note">No findings match.</div>');
+            `<div class="empty-note">${R.findings.length ? 'No findings match.' : 'No findings.'}</div>`);
     }
     document.getElementById('sev').addEventListener('click', event => {
         const b = event.target.closest('button'); if (!b) return;
