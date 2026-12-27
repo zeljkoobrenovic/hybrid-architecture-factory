@@ -73,7 +73,7 @@
         </div>
     </section>
     <section class="panel" id="panel_products" hidden>
-        <p class="lead">Each product as the product view sees it, with the unit that owns it in a portfolio view, and the applications it runs on.</p>
+        <p class="lead">Each product with the unit that owns it in a portfolio view and the applications it runs on: those behind its bricks, and those it uses directly because no brick covers them. The applications shared by the fewest products come first. The even share splits each application's cost equally between the products that run on it. It is a convention, not measured use.</p>
         <div id="products"></div>
     </section>
     <section class="panel" id="panel_data" hidden>
@@ -102,7 +102,7 @@ ${script}
     const both = A.viewsOf('product').length > 0 && A.viewsOf('portfolio').length > 0;
     A.nav('links');
     const capsLinked = new Set(L.brickLinks.flatMap(l => l.capabilities || []));
-    const appsLinked = new Set(L.brickLinks.flatMap(l => l.applications || []));
+    const appsLinked = new Set([...L.brickLinks.flatMap(l => l.applications || []), ...D.products.flatMap(p => p.applications.map(a => a.ref))]);
     const bricksLinked = new Set(L.brickLinks.map(l => l.brick));
     const allCaps = A.ofType('capability').filter(c => c.parent);
     const allApps = A.ofType('application');
@@ -111,13 +111,14 @@ ${script}
         subtitle: !both ? `How the ${D.views[0].type}-centric views connect: what one view uses from another, and what they share.` : 'How product-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders), and how views of the same type connect.',
         stats: both
             ? [[`${bricksLinked.size}/${D.bricks.length}`, 'bricks linked'], [`${capsLinked.size}/${allCaps.length}`, 'capabilities behind a brick'],
-                [`${appsLinked.size}/${allApps.length}`, 'applications behind a brick'], [toReview, 'links to review']]
+                [`${appsLinked.size}/${allApps.length}`, 'applications behind a product'], [toReview, 'links to review']]
             : [[D.views.length, 'views'], ...[['uses', 'dependencies'], ['same-as', 'shared items'], ['migrates-to', 'migrations']]
                 .map(([type, label]) => [L.viewLinks.filter(l => l.type === type).length, label]).filter(x => x[0]), [toReview, 'links to review']]});
 
     // ---------- crosswalk ----------
     /* Items are identified by their ref, so equal IDs in different views never mix. */
     const bricksOf = ref => (A.productItem(ref) || {}).bricks || [];
+    const directOf = ref => (A.productItem(ref) || {applications: []}).applications.filter(a => a.direct).map(a => a.ref);
     const productsOf = brick => D.products.filter(p => p.bricks.includes(brick)).map(p => p.ref);
     const linksOfBrick = brick => L.brickLinks.filter(l => l.brick === brick);
     const kindOf = ref => A.productItem(ref) ? A.productItem(ref).kind : A.P[ref].type;
@@ -129,9 +130,10 @@ ${script}
             if (withProducts) add(productsOf(b));
             linksOfBrick(b).forEach(l => { add(l.capabilities); add(l.applications); });
         };
-        if (kind === 'product') bricksOf(ref).forEach(b => addBrick(b, false));
+        if (kind === 'product') { bricksOf(ref).forEach(b => addBrick(b, false)); add(directOf(ref)); }
         else if (kind === 'brick') addBrick(ref, true);
         else {
+            add(A.directProducts(ref));
             const [own, other] = kind === 'capability' ? ['capabilities', 'applications'] : ['applications', 'capabilities'];
             L.brickLinks.filter(l => (l[own] || []).includes(ref)).forEach(l => { hit.add(l.brick); add(productsOf(l.brick)); add((l[other] || []).filter(x => kind === 'capability' ? A.supports(x, ref) : A.supports(ref, x))); });
         }
@@ -160,6 +162,7 @@ ${script}
         const all = document.getElementById('showAll').checked;
         // Without "show all", keep only what the product views on screen link to.
         const visible = new Set(L.brickLinks.filter(l => shown(A.productItem(l.brick), 'product')).flatMap(l => [...(l.capabilities || []), ...(l.applications || [])]));
+        D.products.filter(p => shown(p, 'product')).forEach(p => directOf(p.ref).forEach(a => visible.add(a)));
         const caps = allCaps.filter(c => shown(c, 'portfolio') && (all || visible.has(c.ref)));
         const apps = allApps.filter(a => shown(a, 'portfolio') && (all || visible.has(a.ref)));
         const products = D.products.filter(p => shown(p, 'product'));
@@ -195,10 +198,10 @@ ${script}
             return `<path d="M${x1} ${y1} C ${x1 + mid} ${y1}, ${x2 - mid} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${hit ? 1.8 : 1.2}"${dashed ? ' stroke-dasharray="4 3"' : ''}/>`;
         };
         const on = (a, b) => !hit || (hit.has(a) && hit.has(b));
-        if (hit) D.products.forEach(p => p.bricks.forEach(c => {
-            const a = p.ref;
-            if (hit.has(a) && hit.has(c)) s += curve(a, c, '#7c3aed', .5);
-        }));
+        if (hit) D.products.filter(p => hit.has(p.ref)).forEach(p => {
+            p.bricks.filter(b => hit.has(b)).forEach(b => s += curve(p.ref, b, '#7c3aed', .5));
+            directOf(p.ref).filter(a => hit.has(a)).forEach(a => s += curve(p.ref, a, '#1d4ed8', .5));
+        });
         L.brickLinks.forEach(l => {
             const b = l.brick, dashed = l.confidence === 'low';
             (l.capabilities || []).forEach(c => {
@@ -270,12 +273,16 @@ ${script}
 
     // ---------- tables ----------
     const table = (head, rows) => `<table class="data"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-    const cost = ids => A.distinct(ids).reduce((t, id) => t + ((A.observed(id) || {}).monthlyCost || 0), 0);
-    A.setText('products', table(['Product', 'Owner (portfolio view)', 'Runs on', 'Bricks', 'Run cost / month'], D.products.map(p => {
+    const runsOn = p => {
+        const app = a => `${A.chip(a.ref)}${A.pill('time', A.P[a.ref].props.time)}<span class="small muted" title="Number of products that run on it">${a.direct ? 'direct · ' : ''}${a.products}</span>`;
+        const first = p.applications.slice(0, 4), rest = p.applications.slice(4);
+        return first.map(app).join(' ') + (rest.length ? `<details><summary class="small muted">${rest.length} more</summary>${rest.map(app).join(' ')}</details>` : '') || '<span class="muted small">unlinked</span>';
+    };
+    A.setText('products', table(['Product', 'Owner (portfolio view)', 'Runs on', 'Bricks', 'Used by it alone / month', 'Even share / month'], D.products.map(p => {
         const l = L.productLinks.find(x => x.product === p.ref) || {};
         return `<tr><td>${A.chip(p.ref)}<div class="small muted">${A.esc(p.group)}</div></td><td>${l.owner ? A.chip(l.owner) : '<span class="muted small">unlinked</span>'}</td>` +
-            `<td>${(l.applications || []).map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')}</td>` +
-            `<td class="num">${p.bricks.length}</td><td class="num">${A.compact(cost(l.applications || []))}</td></tr>`;
+            `<td>${runsOn(p)}</td>` +
+            `<td class="num">${p.bricks.length}</td><td class="num">${A.compact(p.runCost.dedicated)}</td><td class="num">${A.compact(p.runCost.share)}</td></tr>`;
     })));
     A.setText('data', table(['Data asset (product view)', 'Data entities (portfolio view)', 'Confidence'], D.dataAssets.map(d => {
         const l = L.dataLinks.find(x => x.dataAsset === d.ref) || {};
@@ -319,7 +326,7 @@ ${script}
     const gapCard = (title, text, items, render) => `<div class="card"><h3>${title} <span class="muted">(${items.length})</span></h3><p>${text}</p>${items.map(render).join('') || '<span class="muted small">none</span>'}</div>`;
     A.setText('gaps', [
         gapCard('Portfolio-only capabilities', 'No product brick delivers these: back office, enterprise functions, network and sales operations.', capOnly, c => A.chip(c.ref)),
-        gapCard('Portfolio-only applications', 'Behind no product brick; managed through the portfolio (lifecycle, TIME, standards), not through product teams.', appOnly, a => A.chip(a.ref) + A.pill('time', a.props.time)),
+        gapCard('Portfolio-only applications', 'Behind no product or brick; managed through the portfolio (lifecycle, TIME, standards), not through product teams.', appOnly, a => A.chip(a.ref) + A.pill('time', a.props.time)),
         gapCard('Portfolio-only data entities', 'Enterprise data that no product team names as a data asset.', entityOnly, e => A.chip(e.ref)),
         gapCard('Product-only bricks', 'Bricks with no portfolio counterpart yet.', brickOnly, b => A.chip(b.ref)),
     ].join(''));

@@ -138,6 +138,32 @@ class CliTest(unittest.TestCase):
         self.link({'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms'], 'capabilities': both[::-1]})
         self.assertIn('already follow from its applications', self.launch('validate', 'shop').stdout)
 
+    def test_products_run_on_the_applications_behind_their_bricks(self):
+        for shop in ('web', 'store'):
+            domain = self.root / 'products/_config/product-domains/g' / shop
+            write(domain / 'product-deployments/products.json', {'portfolio': {'products': [{'id': 'shop'}, {'id': 'gift'}]}})
+            write(domain / 'product-deployments/deployment.json', {'channels': [{'channels': [{'deployedBricks': [
+                {'brickId': 'ordr', 'usedInProducts': [{'productId': 'shop'}]}]}]}]})
+        self.new()
+        write(self.source / 'evidence/cost.json', {'fragments': [
+            {'id': ea, 'facts': [{'key': 'monthlyCost', 'value': 100}], 'subjects': [f'{ea}:app-oms']} for ea in ('local', 'group')]})
+        bricks = [{'brick': f'{view}:brick/ordr', 'applications': ['local:app-oms']} for view in ('web-product', 'store')]
+        direct = {'product': 'web-product:product/gift', 'applications': ['group:app-oms']}
+        write(self.source / 'links.json', {'brickLinks': bricks, 'productLinks': [direct]})
+        products = {p['ref']: p for p in self.built()['products']}
+        self.assertEqual(products['store:product/shop']['applications'], [{'ref': 'local:app-oms', 'direct': False, 'products': 2}])
+        self.assertEqual(products['store:product/shop']['runCost'], {'dedicated': 0, 'share': 50})
+        self.assertEqual(products['web-product:product/gift']['applications'], [{'ref': 'group:app-oms', 'direct': True, 'products': 1}])
+        self.assertEqual(products['web-product:product/gift']['runCost'], {'dedicated': 100, 'share': 100})
+        self.assertEqual(products['store:product/gift']['applications'], [])
+        write(self.source / 'links.json', {'brickLinks': bricks, 'productLinks': [direct],
+                                           'viewLinks': [{'type': 'same-as', 'from': 'web-product:product/shop', 'to': 'store:product/shop'}]})
+        products = {p['ref']: p for p in self.built()['products']}
+        self.assertEqual(products['store:product/shop']['runCost'], {'dedicated': 100, 'share': 100}, 'one product in two views')
+        write(self.source / 'links.json', {'brickLinks': bricks, 'productLinks': [
+            {'product': 'store:product/shop', 'applications': ['local:app-oms']}]})
+        self.assertIn('through its bricks; remove them', self.launch('validate', 'shop').stdout)
+
     def view_links(self, *links, **others):
         write(self.source / 'links.json', {'viewLinks': [dict(zip(('type', 'from', 'to'), link)) for link in links], **others})
 

@@ -108,7 +108,7 @@ ${script}
                 col('evidence', 'Observed', apps.some(A.observed) ? `${A.compact(obs.cost)} / month · ${obs.commits} commits` : '<span class="muted">nothing</span>') + '</div>';
         }
         const e = A.P[subject] || {props: {}}, o = A.observed(subject);
-        return `<div class="three">${col('product', 'Product view', bricksBehind(subject).map(b => A.chip(b)).join('') || '<span class="muted">behind no brick</span>')}` +
+        return `<div class="three">${col('product', 'Product view', [...A.directProducts(subject), ...bricksBehind(subject)].map(b => A.chip(b)).join('') || '<span class="muted">behind no product or brick</span>')}` +
             col('portfolio', 'Portfolio view', A.chip(subject) + ' ' + A.pill('time', e.props.time) + A.pill('standard', e.props.standardStatus) + A.pill('lifecycle', e.props.lifecycle) + others) +
             col('evidence', 'Observed', o ? `${A.money(o.monthlyCost)} / month · ${o.commits90d} commits · ${o.p1Incidents90d} P1` : '<span class="muted">nothing</span>') + '</div>';
     }

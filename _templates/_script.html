@@ -22,6 +22,8 @@
             while (ref && ref !== capability) ref = (P[ref] || {}).parent;
             return !!ref;
         });
+        /* Products that use an application directly, not through one of their bricks. */
+        const directProducts = app => D.products.filter(p => p.applications.some(a => a.direct && a.ref === app)).map(p => p.ref);
         const typeName = ref => productIndex[ref] ? LABEL[productIndex[ref].kind] : P[ref] ? viewOf(ref).typeNames[P[ref].type] : 'Item';
         /* siteUrl points straight into a view's site; viewUrl shows that page under the nav (views/<id>/ frame page). */
         const siteUrl = (view, page) => ROOT + views[view].site + page;
@@ -108,7 +110,7 @@
         }
         const footer = () => setText('footer', `<div class="footer">${esc(D.architecture.disclaimer || '')}<br>${D.views.map(v => `${esc(v.title)}: ${esc(v.name)} (${v.type === 'product' ? 'Productscape' : 'ea-factory'})`).join(' · ')}. Built with unified-architecture-factory.</div>`);
 
-        return {D, ROOT, P, views, viewsOf, viewOf, supports, several, esc, ofType, item, productItem, typeName, url, siteUrl, viewUrl, chip, pill, rating, sameAs, distinct, viewLinksOf, money, compact, observed,
+        return {D, ROOT, P, views, viewsOf, viewOf, supports, directProducts, several, esc, ofType, item, productItem, typeName, url, siteUrl, viewUrl, chip, pill, rating, sameAs, distinct, viewLinksOf, money, compact, observed,
             setText, icon, VIEW, nav, hero, tabs, footer};
     })();
 </script>

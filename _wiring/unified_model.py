@@ -300,6 +300,8 @@ class UnifiedArchitecture:
         if not self.errors:
             self.derive_capabilities()
         self.load_view_links(links.get('viewLinks', []) or [])
+        if not self.errors:
+            self.derive_product_applications()
         self.rules.update(links.get('rules') or {})
         # One warning per product view, so an architecture with many views stays readable.
         linked = {item.get('brick') for item in self.links['brickLinks']}
@@ -342,6 +344,30 @@ class UnifiedArchitecture:
             resolved.append({**link, 'capabilities': [*named, *(c for c in derived if view(c) not in {view(n) for n in named})],
                              **({'claimed': claimed} if claimed else {})})
         self.links['brickLinks'] = resolved
+
+    def derive_product_applications(self):
+        """A product runs on the applications behind its bricks, plus those its link names because no brick covers them.
+        Applications that few products share come first: they say most about the product."""
+        same = lambda ref: self.same.get(ref, [ref])
+        behind = {}  # brick -> applications
+        for link in self.links['brickLinks']:
+            behind.setdefault(link['brick'], []).extend(link.get('applications') or [])
+        direct = {link['product']: link.get('applications') or [] for link in self.links['productLinks']}
+        users = {}   # application -> the products that run on it; an item modelled in several views counts once
+        for product in self.items['products']:
+            ref = product['ref']
+            through = {a for brick in product['bricks'] for b in same(brick) for a in behind.get(b, ())}
+            known = [a for a in direct.get(ref, ()) if any(s in through for s in same(a))]
+            if known:
+                self.warn('links.json productLinks', f'{ref} already runs on {", ".join(known)} through its bricks; remove them')
+            product['applications'] = [{'ref': a, 'direct': a not in through} for a in sorted(through | set(direct.get(ref, ())))]
+            for application in product['applications']:
+                for a in same(application['ref']):
+                    users.setdefault(a, set()).add(same(ref)[0])
+        for product in self.items['products']:
+            for application in product['applications']:
+                application['products'] = len(users[application['ref']])
+            product['applications'].sort(key=lambda a: (not a['direct'], a['products'], a['ref']))
 
     def load_view_links(self, view_links):
         """Links between two product views or two portfolio views."""
@@ -630,6 +656,12 @@ def reconcile(architecture):
             finding('double-cost', 'medium', priced[0], 'Cost may be counted twice',
                     f'Separate cost records point at {name(priced[0])} in {len(priced)} views. If one is a recharge of the other, '
                     'the total counts it twice; keep one, or point a single record at both.', records, related=priced[1:])
+
+    # What a product costs to run: a shared application is split evenly, so the products add up to the total.
+    for product in architecture.items['products']:
+        costs = {tuple(same(a['ref'])): (pooled[a['ref']]['monthlyCost'], a['products']) for a in product.get('applications', ())}
+        product['runCost'] = {'dedicated': round(sum(cost for cost, products in costs.values() if products == 1)),
+                              'share': round(sum(cost / products for cost, products in costs.values()))}
 
     items = {**elements, **{item['ref']: item for key in PRODUCT_KINDS.values() for item in architecture.items[key]}}
     reconcile_view_links(architecture, items, finding)

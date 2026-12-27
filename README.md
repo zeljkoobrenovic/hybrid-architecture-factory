@@ -108,7 +108,7 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 | List | From | To |
 | --- | --- | --- |
 | `brickLinks` | `brick` | `applications`, and `capabilities` only as an exception (see below) |
-| `productLinks` | `product` | `applications`, `owner` (organization unit) |
+| `productLinks` | `product` | `owner` (organization unit), and `applications` only for those no brick covers |
 | `dataLinks` | `dataAsset` | `dataEntities` |
 | `customerLinks` | `customer` | `stakeholders` |
 
@@ -128,6 +128,13 @@ only when that is wrong; they then replace the derived ones of the same portfoli
   the views disagree: correct the portfolio view, or link the application that does support it.
 
 `validate` warns when the named capabilities are the same as the derived ones.
+
+**A product's applications are derived too.** A product runs on the applications behind its bricks.
+Name `applications` in a product link only for those the product uses directly and none of its bricks
+covers, such as an app or a portal; `validate` warns about the others. The Links page shows the
+applications that the fewest products share first. For cost it shows two figures per product: the cost of
+applications it uses alone, and an even share, which splits each application equally between the products
+that run on it. The even shares add up to the cost of all applications behind products; they are a convention, not measured use.
 
 One link may point into several portfolio views. A brick may have several links, for example
 with a different confidence per portfolio; the other lists take one link per item.
@@ -197,7 +204,7 @@ Records that point at nothing are listed as unmapped.
 - unknown fields in links, and duplicate evidence IDs.
 
 It gives one warning per product view that lists the bricks with no link, and one per link that
-names capabilities it does not need to. `--strict` treats
+names capabilities or applications it does not need to. `--strict` treats
 warnings as errors.
 
 ## Verify the toolkit
