@@ -52,6 +52,19 @@ def walk_assets(groups):
         yield from walk_assets(group.get('subGroups', []) or [])
 
 
+def walk_kpis(customer):
+    """Every (kpi, pyramid, parent id) of a customer's KPI pyramids; the branches hang under the top."""
+    def walk(node, pyramid, parent):
+        if node.get('id'):
+            yield node, pyramid, parent
+        for child in node.get('children', []) or []:
+            yield from walk(child, pyramid, node.get('id'))
+    for key, pyramid in (('customerOutcomes', 'customer'), ('businessOutcomes', 'business')):
+        tree = (customer.get('kpiPyramids') or {}).get(key) or {}
+        if tree.get('top'):
+            yield from walk({**tree['top'], 'children': (tree['top'].get('children') or []) + (tree.get('branches') or [])}, pyramid, None)
+
+
 def walk_channels(channels):
     for channel in channels or []:
         yield channel
@@ -91,8 +104,15 @@ def load_product_view(project_dir, domain, view_id):
                     'description': b.get('description', ''), 'page': f'product-bricks/landing_pages/{b["id"]}.html'}
                    for b, path in walk_bricks((bricks or {}).get('rootGroups', [])) if b.get('id')],
         'customers': [{'ref': ref('customer', c['id']), 'view': view_id, 'id': c['id'], 'name': c.get('name', c['id']), 'group': g.get('group', ''),
+                       'products': [ref('product', p['id']) for p in products if p.get('id')
+                                    and c['id'] in [x.get('id') for x in p.get('primaryCustomers', []) or []]],
                        'page': f'customers/landing_pages/{c["id"]}.html'}
                       for g in customers or [] for c in g.get('customers', []) or [] if c.get('id')],
+        # KPI ids are unique within one customer only, so a KPI ref names its customer.
+        'kpis': [{'ref': ref('kpi', f'{c["id"]}/{k["id"]}'), 'view': view_id, 'id': k['id'], 'name': k.get('name', k['id']), 'group': c.get('name', c['id']),
+                  'customer': ref('customer', c['id']), 'pyramid': pyramid, 'parent': parent and ref('kpi', f'{c["id"]}/{parent}'),
+                  'page': f'customers/landing_pages/{c["id"]}.html'}
+                 for g in customers or [] for c in g.get('customers', []) or [] if c.get('id') for k, pyramid, parent in walk_kpis(c)],
         'dataAssets': [{'ref': ref('data', a['id']), 'view': view_id, 'id': a['id'], 'name': a.get('name', a['id']), 'group': group,
                         'page': f'product-bricks/data_pages/{a["id"]}.html'}
                        for a, group in walk_assets((assets or {}).get('rootGroups', [])) if a.get('id')],
@@ -101,11 +121,12 @@ def load_product_view(project_dir, domain, view_id):
 
 # ---------------------------------------------------------------- portfolio view (ea-factory)
 
-PORTFOLIO_TYPES = ('capability', 'application', 'organization-unit', 'data-entity', 'stakeholder', 'technology', 'plateau')
+PORTFOLIO_TYPES = ('capability', 'application', 'organization-unit', 'data-entity', 'stakeholder', 'technology', 'plateau',
+                   'objective', 'work-package')
 
 
 # Properties that point at other elements of the same architecture.
-REFERENCE_PROPS = ('ownerId', 'capabilityIds', 'technologyIds', 'retiredIn', 'introducedIn')
+REFERENCE_PROPS = ('ownerId', 'capabilityIds', 'technologyIds', 'retiredIn', 'introducedIn', 'objectiveIds', 'changesIds')
 
 
 def load_portfolio_view(site_dir, view_id):
@@ -125,7 +146,8 @@ def load_portfolio_view(site_dir, view_id):
         props = {k: ref(v) if k in REFERENCE_PROPS else v for k, v in e['props'].items() if k in (
             'time', 'lifecycle', 'kind', 'vendor', 'criticality', 'businessFit', 'technicalFit', 'ownerId', 'capabilityIds',
             'technologyIds', 'retiredIn', 'introducedIn', 'costBand', 'hosting', 'standardStatus', 'importance',
-            'maturity', 'targetMaturity', 'investment', 'category', 'date', 'kind')}
+            'maturity', 'targetMaturity', 'investment', 'category', 'date', 'kind',
+            'measure', 'baseline', 'target', 'dueDate', 'start', 'end', 'status', 'objectiveIds', 'changesIds')}
         elements[ref(e['id'])] = {'ref': ref(e['id']), 'view': view_id, 'id': e['id'], 'type': e['type'], 'name': e['name'], 'group': e.get('group', ''),
                              'parent': ref(e.get('parent')), 'props': props, 'page': f'elements/{e["id"]}.html'}
     architecture = payload['architecture']
@@ -143,6 +165,7 @@ LINK_SHAPES = {
     'productLinks': ('product', 'product', {'applications': 'application'}),
     'dataLinks': ('dataAsset', 'data', {'dataEntities': 'data-entity'}),
     'customerLinks': ('customer', 'customer', {'stakeholders': 'stakeholder'}),
+    'outcomeLinks': ('kpi', 'kpi', {'objectives': 'objective'}),
 }
 
 
@@ -166,6 +189,7 @@ class UnifiedArchitecture:
         self.config = {}
         self.views = []      # in the order of architecture.json
         self.items = {key: [] for key in PRODUCT_KINDS.values()}  # product-view items of all product views
+        self.kpis = {}       # ref -> KPI of a customer in a product view
         self.product_refs = {}   # ref -> kind
         self.elements = {}   # ref -> element, of all portfolio views
         self.links = {}
@@ -234,6 +258,8 @@ class UnifiedArchitecture:
                 for item_kind, key in PRODUCT_KINDS.items():
                     self.items[key] += loaded[key]
                     self.product_refs.update((item['ref'], item_kind) for item in loaded[key])
+                self.kpis.update((kpi['ref'], kpi) for kpi in loaded['kpis'])
+                self.product_refs.update((kpi['ref'], 'kpi') for kpi in loaded['kpis'])
                 self.media[view_id] = site / 'start/media/domain-overview.jpg'
                 if not site.is_dir():
                     self.warn(where, f'Productscape site not built at {site}; links into it will not resolve')
@@ -302,6 +328,7 @@ class UnifiedArchitecture:
         self.load_view_links(links.get('viewLinks', []) or [])
         if not self.errors:
             self.derive_product_applications()
+            self.derive_outcome_work()
         self.rules.update(links.get('rules') or {})
         # One warning per product view, so an architecture with many views stays readable.
         linked = {item.get('brick') for item in self.links['brickLinks']}
@@ -368,6 +395,26 @@ class UnifiedArchitecture:
             for application in product['applications']:
                 application['products'] = len(users[application['ref']])
             product['applications'].sort(key=lambda a: (not a['direct'], a['products'], a['ref']))
+
+    def derive_outcome_work(self):
+        """What is done for a customer's KPI: the work packages behind its objectives, the applications they change, and
+        which of those the customer's products run on."""
+        same = lambda ref: self.same.get(ref, [ref])
+        products = {p['ref']: p for p in self.items['products']}
+        used = {c['ref']: {a for p in c['products'] for x in products[p]['applications'] for a in same(x['ref'])}
+                for c in self.items['customers']}
+        packages = [e for e in self.elements.values() if e['type'] == 'work-package']
+        resolved = []
+        for link in self.links['outcomeLinks']:
+            work = []
+            for objective in link.get('objectives') or []:
+                behind = sorted((w for w in packages if objective in (w['props'].get('objectiveIds') or [])),
+                                key=lambda w: (w['props'].get('end') or '', w['ref']))
+                changed = dict.fromkeys(a for w in behind for a in w['props'].get('changesIds') or [] if self.kind(a) == 'application')
+                work.append({'objective': objective, 'workPackages': [w['ref'] for w in behind], 'changes': list(changed),
+                             'reached': [a for a in changed if a in used[self.kpis[link['kpi']]['customer']]]})
+            resolved.append({**link, 'work': work})
+        self.links['outcomeLinks'] = resolved
 
     def load_view_links(self, view_links):
         """Links between two product views or two portfolio views."""
@@ -447,9 +494,18 @@ class UnifiedArchitecture:
 
     # ---------- output ----------
 
+    def used_kpis(self):
+        """The linked KPIs and those above them; a pyramid has many more, and the product view shows them."""
+        used = {}
+        for ref in [link['kpi'] for link in self.links['outcomeLinks']] + [s for f in self.evidence['fragments'] for s in f.get('subjects') or []]:
+            while ref in self.kpis and ref not in used:
+                used[ref] = self.kpis[ref]
+                ref = used[ref]['parent']
+        return list(used.values())
+
     def payload(self):
         return {'architecture': {'id': self.id, **{k: v for k, v in self.config.items() if k != 'views'}},
-                'views': self.views, **self.items, 'elements': self.elements, 'links': self.links, 'same': self.same,
+                'views': self.views, **self.items, 'kpis': self.used_kpis(), 'elements': self.elements, 'links': self.links, 'same': self.same,
                 'rules': self.rules, 'evidence': self.evidence, 'reconciliation': reconcile(self)}
 
 
@@ -688,6 +744,29 @@ def reconcile(architecture):
             if link.get('confidence') == 'low':
                 finding('mapping', 'low', brick['ref'], 'Low-confidence link',
                         link.get('note') or 'The link between this brick and the portfolio needs review.')
+
+    # Customer outcomes against the plans of the portfolio views.
+    late = {}
+    for link in architecture.links['outcomeLinks']:
+        kpi = architecture.kpis[link['kpi']]
+        customer = next(c for c in architecture.items['customers'] if c['ref'] == kpi['customer'])
+        for work in link['work']:
+            objective, behind = elements[work['objective']], work['workPackages']
+            due = (objective['props'].get('dueDate') or '')[:7]
+            ends = [(elements[w]['props'].get('end') or '')[:7] for w in behind]
+            if due and ends and all(end > due for end in ends):
+                late.setdefault(work['objective'], []).append(kpi)
+            if work['changes'] and not work['reached']:
+                finding('outcome', 'medium', kpi['ref'], 'The work does not reach this customer',
+                        f'{objective["name"]} should improve "{kpi["name"]}" for {customer["name"]}, but no product of this customer runs on '
+                        f'what its work packages change ({", ".join(name(a) for a in work["changes"])}). Either the plan misses the customer, '
+                        'or a link from a brick is missing.', related=[work['objective'], *behind])
+    for ref, kpis in late.items():
+        behind = next(w['workPackages'] for link in architecture.links['outcomeLinks'] for w in link['work'] if w['objective'] == ref)
+        finding('outcome', 'medium', kpis[0]['ref'], 'Promised before the work is done',
+                f'{name(ref)} is due in {elements[ref]["props"]["dueDate"]}, but every work package behind it ends later: '
+                + ', '.join(f'{name(w)} ({elements[w]["props"]["end"]})' for w in behind) + '. Customer outcomes that wait for it: '
+                + ', '.join(f'"{k["name"]}"' for k in kpis) + '.', related=[ref, *behind])
 
     rank = {'high': 0, 'medium': 1, 'low': 2}
     findings.sort(key=lambda f: (rank[f['severity']], f['kind'], f['subject']))

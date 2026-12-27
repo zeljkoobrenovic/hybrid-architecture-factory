@@ -73,7 +73,7 @@ the check during toolkit development.
 ```text
 _config/unified-architectures/<id>/
   architecture.json  name, title, description, disclaimer and the views
-  links.json         brickLinks, productLinks, dataLinks, customerLinks, viewLinks, rules
+  links.json         brickLinks, productLinks, dataLinks, customerLinks, outcomeLinks, viewLinks, rules
   evidence/*.json    evidence files
 ```
 
@@ -101,6 +101,7 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 **References** always name their view, because IDs are unique only within one view:
 
 - `<view>:<product|brick|data|customer>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
+- `<view>:kpi/<customer-id>/<kpi-id>` for a KPI of a customer, such as `bux-product:kpi/cash/cash-c-09`;
 - `<view>:<element-id>` for an element of a portfolio view, such as `bux-portfolio:app-oms`.
 
 **Links** carry a `confidence` (`high`, `medium` or `low`) and an optional `note`:
@@ -111,6 +112,7 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 | `productLinks` | `product` | `owner` (organization unit), and `applications` only for those no brick covers |
 | `dataLinks` | `dataAsset` | `dataEntities` |
 | `customerLinks` | `customer` | `stakeholders` |
+| `outcomeLinks` | `kpi` | `objectives` |
 
 ```json
 {"brick": "odido-product:brick/bill",
@@ -135,6 +137,15 @@ covers, such as an app or a portal; `validate` warns about the others. The Links
 applications that the fewest products share first. For cost it shows two figures per product: the cost of
 applications it uses alone, and an even share, which splits each application equally between the products
 that run on it. The even shares add up to the cost of all applications behind products; they are a convention, not measured use.
+
+**Outcome links** join a customer's KPI to the objectives that should improve it. That is all you
+author: the work packages behind an objective, the applications they change and whether the customer's
+products run on those are derived. Link the most specific KPI that fits; the pyramid shows what it is
+part of. Leave out objectives that no customer would notice; the Links page lists them.
+
+```json
+{"kpi": "bux-product:kpi/cash/cash-c-09", "objectives": ["bux-portfolio:obj-withdrawal"], "confidence": "high"}
+```
 
 One link may point into several portfolio views. A brick may have several links, for example
 with a different confidence per portfolio; the other lists take one link per item.
@@ -190,6 +201,7 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Dates do not fit | An application outlives something it `uses`, uses something that arrives later, or retires before the target of its `migrates-to` arrives. Dates come from the plateaus in `introducedIn` and `retiredIn`, so they are only as precise as the plateaus |
 | Cost may be counted twice | Separate cost records point at the two sides of a `same-as` link, such as a platform and its recharge |
 | Capability without support | A link names a capability that none of its applications supports in the portfolio view |
+| Customer outcomes at risk | Every work package behind an objective ends after its due date, or the work changes no application that the customer's products run on |
 | Links to review | A link has low confidence |
 
 Records that point at nothing are listed as unmapped.

@@ -164,6 +164,38 @@ class CliTest(unittest.TestCase):
             {'product': 'store:product/shop', 'applications': ['local:app-oms']}]})
         self.assertIn('through its bricks; remove them', self.launch('validate', 'shop').stdout)
 
+    def test_outcomes_follow_the_plan_to_the_customer(self):
+        domain = self.root / 'products/_config/product-domains/g/web'
+        write(domain / 'product-deployments/products.json', {'portfolio': {'products': [{'id': 'shop', 'primaryCustomers': [{'id': 'buyr'}]}]}})
+        write(domain / 'product-deployments/deployment.json', {'channels': [{'deployedBricks': [
+            {'brickId': 'ordr', 'usedInProducts': [{'productId': 'shop'}]}]}]})
+        write(domain / 'customers/customers.json', [{'customers': [{'id': 'buyr', 'name': 'Buyer', 'kpiPyramids': {'customerOutcomes': {
+            'top': {'id': 'top', 'name': 'Orders right'}, 'branches': [{'id': 'time', 'name': 'On time', 'children': []}]}}}]}])
+        self.new()
+        path = self.root / 'ea/docs/g/local/repository.js'
+        repository = json.loads(path.read_text().split(' = ', 1)[1].rstrip(';\n'))
+        repository['elements'] += [
+            {'id': 'obj-fast', 'type': 'objective', 'name': 'Faster', 'props': {'dueDate': '2027-06'}},
+            {'id': 'wp-oms', 'type': 'work-package', 'name': 'New OMS', 'props': {'end': '2027-06', 'objectiveIds': ['obj-fast'], 'changesIds': ['app-oms', 'org-it']}}]
+        kpi, objective = 'web-product:kpi/buyr/time', 'local:obj-fast'
+        def outcome(end, application):
+            repository['elements'][-1]['props']['end'] = end
+            write(path, 'window.EA_REPOSITORY = ' + json.dumps(repository) + ';\n')
+            write(self.source / 'links.json', {'brickLinks': [{'brick': 'web-product:brick/ordr', 'applications': [application]}],
+                                               'outcomeLinks': [{'kpi': kpi, 'objectives': [objective]}]})
+            return self.built()
+        data = outcome('2027-06', 'local:app-oms')
+        self.assertEqual(data['links']['outcomeLinks'][0]['work'], [
+            {'objective': objective, 'workPackages': ['local:wp-oms'], 'changes': ['local:app-oms'], 'reached': ['local:app-oms']}])
+        self.assertEqual([k['id'] for k in data['kpis']], ['time', 'top'], 'the KPI and what it is part of')
+        self.assertEqual(self.findings(data, 'outcome'), [])
+        titles = lambda data: [f['title'] for f in data['reconciliation']['findings'] if f['kind'] == 'outcome']
+        self.assertEqual(titles(outcome('2027-09', 'local:app-oms')), ['Promised before the work is done'])
+        self.assertEqual(titles(outcome('2027-06', 'group:app-oms')), ['The work does not reach this customer'])
+        kpi = 'web-product:kpi/buyr/none'
+        write(self.source / 'links.json', {'outcomeLinks': [{'kpi': kpi, 'objectives': [objective]}]})
+        self.assertIn('unknown reference', self.launch('validate', 'shop').stderr)
+
     def view_links(self, *links, **others):
         write(self.source / 'links.json', {'viewLinks': [dict(zip(('type', 'from', 'to'), link)) for link in links], **others})
 

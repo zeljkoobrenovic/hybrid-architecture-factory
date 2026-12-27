@@ -5,8 +5,8 @@
         const D = window.UNIFIED_ARCHITECTURE;
         const ROOT = '${root}';
         const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
-        const KEYS = {product: 'products', brick: 'bricks', data: 'dataAssets', customer: 'customers'};
-        const LABEL = {product: 'Product', brick: 'Product brick', data: 'Data asset', customer: 'Customer'};
+        const KEYS = {product: 'products', brick: 'bricks', data: 'dataAssets', customer: 'customers', kpi: 'kpis'};
+        const LABEL = {product: 'Product', brick: 'Product brick', data: 'Data asset', customer: 'Customer', kpi: 'Customer KPI'};
         const views = Object.fromEntries(D.views.map(v => [v.id, v]));
         const viewsOf = type => D.views.filter(v => v.type === type);
         const viewOf = ref => views[String(ref).split(':')[0]];

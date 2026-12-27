@@ -53,6 +53,7 @@
     <header class="hero" id="hero"></header>
     <div class="tabs" id="tabs">
         <button data-tab="crosswalk">Crosswalk</button>
+        <button data-tab="outcomes">Outcomes</button>
         <button data-tab="products">Products</button>
         <button data-tab="data">Data</button>
         <button data-tab="customers">Customers</button>
@@ -71,6 +72,11 @@
             <div class="xw" id="xw"></div>
             <aside class="card detail" id="detail"></aside>
         </div>
+    </section>
+    <section class="panel" id="panel_outcomes" hidden>
+        <p class="lead">What is being done for a customer. Only the link from a customer's KPI to an objective is authored. The work packages behind the objective and the applications they change come from the portfolio view; an application is marked ✓ when a product of this customer runs on it.</p>
+        <div id="outcomes"></div>
+        <div class="gaps" id="outcomeGaps" style="margin-top:18px"></div>
     </section>
     <section class="panel" id="panel_products" hidden>
         <p class="lead">Each product with the unit that owns it in a portfolio view and the applications it runs on: those behind its bricks, and those it uses directly because no brick covers them. The applications shared by the fewest products come first. The even share splits each application's cost equally between the products that run on it. It is a convention, not measured use.</p>
@@ -284,6 +290,18 @@ ${script}
             `<td>${runsOn(p)}</td>` +
             `<td class="num">${p.bricks.length}</td><td class="num">${A.compact(p.runCost.dedicated)}</td><td class="num">${A.compact(p.runCost.share)}</td></tr>`;
     })));
+    // ---------- outcomes ----------
+    const above = ref => { const names = []; for (let k = (A.item(ref) || {}).parent; k && A.item(k); k = A.item(k).parent) names.push(A.item(k).name); return names; };
+    const objectiveCell = ref => { const p = A.P[ref].props; return `${A.chip(ref)}<div class="small">${A.esc(p.measure || '')}</div><div class="small muted">${A.esc([p.baseline, p.target].filter(Boolean).join(' → '))}${p.dueDate ? ` by ${A.esc(p.dueDate)}` : ''}</div>`; };
+    const outcomeRow = (l, w) => { const k = A.item(l.kpi); return `<tr><td>${A.chip(l.kpi)}<div class="small muted">${k.pyramid === 'business' ? 'business outcome' : 'customer outcome'}${above(l.kpi).length ? ' · part of ' + A.esc(above(l.kpi).join(' › ')) : ''}</div></td>` +
+        `<td>${objectiveCell(w.objective)}</td><td>${A.pill('confidence', l.confidence || 'high')}${l.note ? `<div class="small muted">${A.esc(l.note)}</div>` : ''}</td>` +
+        `<td>${w.workPackages.map(x => `<div class="small">${A.chip(x)} <span class="muted">${A.esc(A.P[x].props.end || '')}</span></div>`).join('') || '<span class="muted small">none</span>'}</td>` +
+        `<td>${w.changes.map(a => `<div class="small">${A.chip(a)} ${w.reached.includes(a) ? '<span class="muted" title="A product of this customer runs on it">✓</span>' : ''}</div>`).join('') || '<span class="muted small">no application named</span>'}</td></tr>`; };
+    const outcomesOf = c => L.outcomeLinks.filter(l => A.item(l.kpi).customer === c.ref);
+    A.setText('outcomes', D.customers.filter(c => outcomesOf(c).length).map(c => `<div class="section-title">${A.chip(c.ref)}</div>` +
+        table(['Customer KPI (product view)', 'Objective (portfolio view)', 'Confidence', 'Work packages, by end', 'Applications they change'], outcomesOf(c).flatMap(l => l.work.map(w => outcomeRow(l, w))))).join('') ||
+        '<div class="empty-note">No customer KPI is linked to an objective yet.</div>');
+
     A.setText('data', table(['Data asset (product view)', 'Data entities (portfolio view)', 'Confidence'], D.dataAssets.map(d => {
         const l = L.dataLinks.find(x => x.dataAsset === d.ref) || {};
         return `<tr><td>${A.chip(d.ref)}<div class="small muted">${A.esc(d.group)}</div></td><td>${(l.dataEntities || []).map(e => A.chip(e)).join(' ') || '<span class="muted small">unlinked</span>'}</td><td>${A.pill('confidence', l.confidence || (l.dataEntities ? 'high' : ''))}</td></tr>`;
@@ -331,7 +349,15 @@ ${script}
         gapCard('Product-only bricks', 'Bricks with no portfolio counterpart yet.', brickOnly, b => A.chip(b.ref)),
     ].join(''));
 
-    if (!both) ['crosswalk', 'products', 'data', 'customers', 'gaps'].forEach(tab => { document.querySelector(`[data-tab="${tab}"]`).remove(); document.getElementById('panel_' + tab).hidden = true; });
+    // A customer modelled in two views is served when either is.
+    const served = new Set(L.outcomeLinks.filter(l => A.item(l.kpi).pyramid === 'customer').flatMap(l => { const c = A.item(l.kpi).customer; return [c, ...A.sameAs(c)]; }));
+    const aimed = new Set(L.outcomeLinks.flatMap(l => l.objectives || []));
+    if (L.outcomeLinks.length) A.setText('outcomeGaps', [
+        gapCard('Customers no objective serves', 'No customer outcome of theirs is linked to an objective. A plan that reaches them only through business outcomes counts as not serving them.', D.customers.filter(c => !served.has(c.ref)), c => A.chip(c.ref)),
+        gapCard('Objectives no customer notices', 'Not linked to any customer KPI. Fine for compliance, cost or simplification; a question for everything else.', A.ofType('objective').filter(o => !aimed.has(o.ref)), o => A.chip(o.ref)),
+    ].join(''));
+
+    if (!both) ['crosswalk', 'outcomes', 'products', 'data', 'customers', 'gaps'].forEach(tab => { document.querySelector(`[data-tab="${tab}"]`).remove(); document.getElementById('panel_' + tab).hidden = true; });
     A.tabs('tabs', both ? 'crosswalk' : 'between');
     drawColumns();
     detail();
