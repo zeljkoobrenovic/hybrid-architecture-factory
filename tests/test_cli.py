@@ -80,7 +80,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(data['elements']['group:app-oms']['props']['ownerId'], 'group:org-it')
         invests = [f['subject'] for f in data['reconciliation']['findings'] if f['title'] == 'Product invests, portfolio does not']
         self.assertEqual(invests, ['web-product:brick/ordr'], 'store also runs on an invest application in the other portfolio')
-        for page in ('links', 'evidence', 'views/web-product', 'views/store', 'views/local', 'views/group'):
+        for page in ('links', 'evidence', 'stress', 'views/web-product', 'views/store', 'views/local', 'views/group'):
             self.assertTrue((self.project / 'docs/shop' / page / 'index.html').is_file(), page)
 
     def test_product_views_only(self):
@@ -225,6 +225,56 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.built()['products'][0]['owners'], ['local:org-it'])
         write(self.source / 'links.json', {**links, 'productLinks': [{'product': 'web-product:product/shop', 'owner': 'local:org-it'}]})
         self.assertIn('already follows from its team', self.launch('validate', 'shop').stdout)
+
+    def test_stress_test(self):
+        self.new()
+        domain = self.root / 'products/_config/product-domains/g/web'
+        write(domain / 'product-deployments/products.json', {'portfolio': {'products': [{'id': 'shop', 'primaryCustomers': [{'id': 'buyer'}]}]}})
+        write(domain / 'product-deployments/deployment.json', {'channels': [{'deployedBricks': [{'brickId': 'ordr', 'usedInProducts': [{'productId': 'shop'}]}]}]})
+        write(domain / 'customers/customers.json', [{'group': 'All', 'customers': [{'id': 'buyer', 'name': 'Buyer'}]}])
+        def scenario(status):
+            write(domain / 'residuality/residuality.json', {'stressors': [
+                {'id': 'outage', 'name': 'Outage', 'status': status, 'impacts': [{'targetType': 'brick', 'targetId': 'ordr'}, {'targetType': 'vision', 'targetId': 'x'}]}]})
+        path = self.root / 'ea/docs/g/local/repository.js'
+        original = json.loads(path.read_text().split(' = ', 1)[1].rstrip().rstrip(';'))
+        def elements(*extra):
+            write(path, 'window.EA_REPOSITORY = ' + json.dumps({**original, 'elements': original['elements'] + [
+                {'id': i, 'type': t, 'name': i, 'props': p} for i, t, p in extra]}) + ';\n')
+        def links(**more):
+            write(self.source / 'links.json', {'brickLinks': [{'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms', 'local:app-pay']}], **more})
+        pay = ('app-pay', 'application', {'vendor': 'PayCo', 'technologyIds': ['tech-db']})
+        database = ('tech-db', 'technology', {})
+        risk = lambda **p: ('risk-out', 'risk', {'likelihood': 3, 'impact': 4, 'status': 'open', 'elementIds': ['app-pay'], **p})
+        work = ('wp-fix', 'work-package', {'changesIds': ['app-pay'], 'status': 'approved'})
+        titles = lambda data: [f['title'] for f in data['reconciliation']['findings'] if f['kind'] == 'stress']
+
+        scenario('candidate')
+        elements(pay, database, risk())
+        links(viewLinks=[{'type': 'uses', 'from': 'local:app-oms', 'to': 'group:app-oms'}])
+        data = self.built()
+        found = data['stress']['scenarios'][0]
+        self.assertEqual((found['products'], found['customers'], found['owners'], found['nearRisks']),
+                         (['web-product:product/shop'], ['web-product:customer/buyer'], ['local:org-it'], ['local:risk-out']))
+        self.assertEqual(titles(data), ['A scenario nobody is working on'])
+        failures = {(f['kind'], f['name'], (f['ref'] or '').split(':')[0]): f for f in data['stress']['failures']}
+        brick = ['web-product:brick/ordr']
+        self.assertEqual({key: (f['lost'], f['hurt']) for key, f in failures.items()}, {
+            ('application', 'OMS', 'local'): ([], brick), ('application', 'app-pay', 'local'): ([], brick),
+            ('application', 'OMS', 'group'): ([], brick),  # through the application that uses it
+            ('technology', 'tech-db', 'local'): ([], brick), ('vendor', 'PayCo', ''): ([], brick)})
+
+        elements(pay, database, risk(), work)
+        self.assertEqual(titles(self.built()), [])
+        scenario('integrated')
+        links(stressorLinks=[{'stressor': 'web-product:stressor/outage', 'risks': ['local:risk-out']}])
+        data = self.built()
+        self.assertEqual(titles(data), ['Called solved in one view, an open risk in the other'])
+        self.assertEqual(data['stress']['scenarios'][0]['nearRisks'], [])
+        write(self.source / 'links.json', {'brickLinks': [{'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms']},
+                                                          {'brick': 'store:brick/ordr', 'applications': ['local:app-pay']}]})
+        data = self.built()
+        self.assertEqual(titles(data), ['High risk without a stress test'])
+        self.assertEqual(next(f for f in data['stress']['failures'] if f['name'] == 'app-pay')['lost'], ['store:brick/ordr'])
 
     def view_links(self, *links, **others):
         write(self.source / 'links.json', {'viewLinks': [dict(zip(('type', 'from', 'to'), link)) for link in links], **others})

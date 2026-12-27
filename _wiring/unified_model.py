@@ -22,12 +22,13 @@ import re
 
 CONFIDENCE = ('high', 'medium', 'low')
 VIEW_TYPES = ('product', 'portfolio')
-PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers', 'team': 'teams'}
+PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers', 'team': 'teams', 'stressor': 'stressors'}
 DEFAULT_RULES = {
     'activeCommits90d': 25,        # commits in 90 days that count as active development
     'lowLicenceUtilisation': 0.7,  # active users / seats below this is flagged
     'highP1Incidents90d': 3,       # P1 incidents in 90 days that mark an unhealthy application
     'costRisingPercent': 10,       # three-month cost growth flagged on retiring applications
+    'highRisk': 12,                # likelihood x impact (both 1-5) from which a risk should be stress-tested
 }
 
 
@@ -101,6 +102,11 @@ def load_product_view(project_dir, domain, view_id):
     assets = load('data/data-assets.json', {})
     teams = load('teams/teams.json', {}).get('teams', []) or []
 
+    stressors = load('residuality/residuality.json', {}).get('stressors', []) or []
+
+    def hit(stressor, kind):
+        return [ref(kind, i['targetId']) for i in stressor.get('impacts', []) or [] if i.get('targetType') == kind and i.get('targetId')]
+
     def ownership(item):
         return {'team': item.get('ownerId') and ref('team', item['ownerId']),
                 'availableFrom': item.get('availableFrom', ''), 'availableUntil': item.get('availableUntil', '')}
@@ -117,6 +123,10 @@ def load_product_view(project_dir, domain, view_id):
                    for b, path in walk_bricks((bricks or {}).get('rootGroups', [])) if b.get('id')],
         'teams': [{'ref': ref('team', t['id']), 'view': view_id, 'id': t['id'], 'name': t.get('name', t['id']), 'group': '',
                    'description': t.get('description', ''), 'page': 'product-deployments/index.html'} for t in teams if t.get('id')],
+        'stressors': [{'ref': ref('stressor', s['id']), 'view': view_id, 'id': s['id'], 'name': s.get('name', s['id']), 'group': s.get('group', ''),
+                       'status': s.get('status', ''), 'detection': s.get('detection', ''), 'response': s.get('businessReaction', ''),
+                       'residue': s.get('residue', ''), 'hitBricks': hit(s, 'brick'), 'hitProducts': hit(s, 'product'),
+                       'page': 'residuality/index.html'} for s in stressors if s.get('id')],
         'customers': [{'ref': ref('customer', c['id']), 'view': view_id, 'id': c['id'], 'name': c.get('name', c['id']), 'group': g.get('group', ''),
                        'products': [ref('product', p['id']) for p in products if p.get('id')
                                     and c['id'] in [x.get('id') for x in p.get('primaryCustomers', []) or []]],
@@ -136,11 +146,12 @@ def load_product_view(project_dir, domain, view_id):
 # ---------------------------------------------------------------- portfolio view (ea-factory)
 
 PORTFOLIO_TYPES = ('capability', 'application', 'organization-unit', 'data-entity', 'stakeholder', 'technology', 'plateau',
-                   'objective', 'work-package')
+                   'objective', 'work-package', 'risk')
 
 
 # Properties that point at other elements of the same architecture.
-REFERENCE_PROPS = ('ownerId', 'capabilityIds', 'technologyIds', 'retiredIn', 'introducedIn', 'objectiveIds', 'changesIds')
+REFERENCE_PROPS = ('ownerId', 'capabilityIds', 'technologyIds', 'retiredIn', 'introducedIn', 'objectiveIds', 'changesIds',
+                   'elementIds', 'mitigatedByIds')
 
 
 def load_portfolio_view(site_dir, view_id):
@@ -161,7 +172,8 @@ def load_portfolio_view(site_dir, view_id):
             'time', 'lifecycle', 'kind', 'vendor', 'criticality', 'businessFit', 'technicalFit', 'ownerId', 'capabilityIds',
             'technologyIds', 'retiredIn', 'introducedIn', 'costBand', 'hosting', 'standardStatus', 'importance',
             'maturity', 'targetMaturity', 'investment', 'category', 'date', 'kind',
-            'measure', 'baseline', 'target', 'dueDate', 'start', 'end', 'status', 'objectiveIds', 'changesIds')}
+            'measure', 'baseline', 'target', 'dueDate', 'start', 'end', 'status', 'objectiveIds', 'changesIds',
+            'likelihood', 'impact', 'mitigation', 'elementIds', 'mitigatedByIds')}
         elements[ref(e['id'])] = {'ref': ref(e['id']), 'view': view_id, 'id': e['id'], 'type': e['type'], 'name': e['name'], 'group': e.get('group', ''),
                              'parent': ref(e.get('parent')), 'props': props, 'page': f'elements/{e["id"]}.html'}
     architecture = payload['architecture']
@@ -180,6 +192,7 @@ LINK_SHAPES = {
     'dataLinks': ('dataAsset', 'data', {'dataEntities': 'data-entity'}),
     'customerLinks': ('customer', 'customer', {'stakeholders': 'stakeholder'}),
     'teamLinks': ('team', 'team', {'units': 'organization-unit'}),
+    'stressorLinks': ('stressor', 'stressor', {'risks': 'risk'}),
     'outcomeLinks': ('kpi', 'kpi', {'objectives': 'objective'}),
 }
 
@@ -517,6 +530,89 @@ class UnifiedArchitecture:
                     self.check_ref(team, 'organization-unit', f'{where} team')
                 self.evidence['fragments'].append(dict(fragment, source=path.name))
 
+    # ---------- stress test ----------
+
+    def stress_test(self):
+        """Follow what breaks through the links, both ways.
+
+        scenarios: what a stressor of a product view reaches: its bricks, the applications behind them, their owners,
+        the open work packages that change them, and the risks of the portfolio views.
+        failures: what stops when an application, a technology or a vendor fails. Nothing here is authored but stressorLinks."""
+        same = lambda ref: self.same.get(ref, [ref])
+        unique = lambda refs: list(dict.fromkeys(refs))
+        props = lambda ref: self.elements[ref]['props']
+        of_type = lambda kind: [e for e in self.elements.values() if e['type'] == kind]
+        behind = {}  # brick -> applications
+        for link in self.links['brickLinks']:
+            for brick in same(link['brick']):
+                behind.setdefault(brick, []).extend(link.get('applications') or [])
+        live = lambda refs: unique(a for a in refs if props(a).get('lifecycle') not in ('planned', 'retired'))
+        products, customers = self.items['products'], self.items['customers']
+        served = lambda refs: [c['ref'] for c in customers if set(c['products']) & set(refs)]
+        linked = {link['stressor']: link.get('risks') or [] for link in self.links['stressorLinks']}
+        risks = [r for r in of_type('risk') if r['props'].get('status') != 'closed']
+
+        scenarios = []
+        for stressor in self.items['stressors']:
+            bricks = [b for b in stressor['hitBricks'] if b in self.product_refs]
+            applications = unique(a for b in bricks for a in behind.get(b, ()))
+            reached = {x for a in applications for x in same(a)}
+            hit = unique([*(p for p in stressor['hitProducts'] if p in self.product_refs),
+                          *(p['ref'] for p in products if set(p['bricks']) & {x for b in bricks for x in same(b)})])
+            named = unique(r for s in same(stressor['ref']) for r in linked.get(s, ()))
+            work = [w['ref'] for w in of_type('work-package') if w['props'].get('status') != 'done' and reached & set(w['props'].get('changesIds') or [])]
+            scenarios.append({
+                'stressor': stressor['ref'], 'bricks': bricks, 'products': hit, 'customers': served(hit), 'applications': applications,
+                'owners': unique(props(a)['ownerId'] for a in applications if props(a).get('ownerId')), 'workPackages': work, 'risks': named,
+                # Risks of the same systems: perhaps the same event, which only a person can say.
+                'nearRisks': [r['ref'] for r in risks if r['ref'] not in named and reached & set(r['props'].get('elementIds') or [])]})
+
+        uses = {}    # application or technology -> applications of other views that need it
+        for link in self.links['viewLinks']:
+            if link['type'] == 'uses' and self.kind(link['from']) == 'application':
+                uses.setdefault(link['to'], []).append(link['from'])
+        for application in of_type('application'):
+            for technology in application['props'].get('technologyIds') or []:
+                uses.setdefault(technology, []).append(application['ref'])
+
+        def failure(kind, name, start, ref=None):
+            down, queue = [], list(start)
+            while queue:
+                item = queue.pop(0)
+                for x in same(item):
+                    if x not in down:
+                        down.append(x)
+                        queue += uses.get(x, ())
+            applications = live(x for x in down if self.kind(x) == 'application')
+            lost, hurt = [], []
+            for brick in self.items['bricks']:
+                needs = live(behind.get(brick['ref'], ()))
+                broken = set(needs) & set(applications)
+                if broken:
+                    (lost if broken == set(needs) else hurt).append(brick['ref'])
+            stopped = set(lost) | set(hurt)
+            hit = [p['ref'] for p in products if stopped & set(p['bricks'])
+                   or any(a['direct'] and a['ref'] in applications for a in p['applications'])]
+            if not stopped and not hit:
+                return None
+            return {'kind': kind, 'name': name, 'ref': ref, 'applications': applications, 'lost': lost, 'hurt': hurt, 'products': hit, 'customers': served(hit),
+                    'scenarios': [s['stressor'] for s in scenarios if {x for a in s['applications'] for x in same(a)} & set(applications)],
+                    'risks': [r['ref'] for r in risks if set(r['props'].get('elementIds') or []) & {*down, *applications}]}
+
+        failures = [failure(kind, e['name'], [e['ref']], e['ref']) for kind in ('application', 'technology') for e in of_type(kind)
+                    if live([e['ref']])]
+        names = {v['id']: v['name'].casefold() for v in self.views}
+        vendors = {}
+        for e in of_type('application'):
+            vendor = str(e['props'].get('vendor') or '').strip()
+            own = vendor.casefold() in names[e['view']] or names[e['view']] in vendor.casefold()  # built in-house
+            if vendor and not own:
+                vendors.setdefault(vendor, []).append(e['ref'])
+        failures += [failure('vendor', vendor, live(refs)) for vendor, refs in vendors.items()]
+        failures = [f for f in failures if f]
+        failures.sort(key=lambda f: (-len(f['lost']), -len(f['products']), -len(f['hurt']), f['name']))
+        return {'scenarios': scenarios, 'failures': failures}
+
     # ---------- output ----------
 
     def used_kpis(self):
@@ -529,9 +625,10 @@ class UnifiedArchitecture:
         return list(used.values())
 
     def payload(self):
+        stress = self.stress_test()
         return {'architecture': {'id': self.id, **{k: v for k, v in self.config.items() if k != 'views'}},
                 'views': self.views, **self.items, 'kpis': self.used_kpis(), 'elements': self.elements, 'links': self.links, 'same': self.same,
-                'rules': self.rules, 'evidence': self.evidence, 'reconciliation': reconcile(self)}
+                'rules': self.rules, 'evidence': self.evidence, 'stress': stress, 'reconciliation': reconcile(self, stress)}
 
 
 def load_architecture(directory, docs_root):
@@ -675,7 +772,39 @@ def reconcile_view_links(architecture, items, finding):
                     link.get('note') or f'The {kind} link to {label(end)} needs review.', related=[end])
 
 
-def reconcile(architecture):
+def reconcile_stress(architecture, stress, items, finding):
+    """Scenarios of the product views against the plans and risks of the portfolio views."""
+    elements, stated = architecture.elements, lambda ref: items[ref]['name']
+    tested = set()
+    for scenario in stress['scenarios']:
+        stressor = items[scenario['stressor']]
+        tested |= {*scenario['risks'], *scenario['nearRisks']}
+        open_risks = [r for r in scenario['risks'] if elements[r]['props'].get('status') == 'open']
+        mitigated = any(elements[r]['props'].get('mitigatedByIds') for r in scenario['risks'])
+        if stressor['status'] in ('integrated', 'already-survived') and open_risks:
+            finding('stress', 'medium', stressor['ref'], 'Called solved in one view, an open risk in the other',
+                    f'The product view marks this scenario {stressor["status"]}; the portfolio view still has '
+                    f'{", ".join(stated(r) for r in open_risks)} as open.', related=open_risks)
+        if stressor['status'] == 'candidate' and scenario['applications'] and not scenario['workPackages'] and not mitigated:
+            finding('stress', 'medium', stressor['ref'], 'A scenario nobody is working on',
+                    f'"{stressor["residue"] or stressor["response"]}" is still a candidate, and no open work package changes the applications it '
+                    f'would need: {", ".join(stated(a) for a in scenario["applications"])}. Plan it, or accept the scenario.',
+                    related=scenario['applications'])
+    if not stress['scenarios']:
+        return  # no stress test yet, so nothing is missing from it
+    behind = {x for link in architecture.links['brickLinks'] for a in link.get('applications') or [] for x in architecture.same.get(a, [a])}
+    for ref, risk in elements.items():
+        props = risk['props']
+        if risk['type'] != 'risk' or ref in tested or props.get('status') == 'closed':
+            continue
+        score, systems = (props.get('likelihood') or 0) * (props.get('impact') or 0), [e for e in props.get('elementIds') or [] if e in behind]
+        if score >= architecture.rules['highRisk'] and systems:
+            finding('stress', 'medium', ref, 'High risk without a stress test',
+                    f'{risk["name"]} scores {score} of 25 on {", ".join(stated(a) for a in systems)}, which products run on, '
+                    'but no scenario of a product view reaches these systems.', related=systems)
+
+
+def reconcile(architecture, stress):
     """Observed facts per application, coverage, orphans, and findings where a view's claim
     and the evidence (or the two views) disagree. Each finding is a question for an owner."""
     rules, elements = architecture.rules, architecture.elements
@@ -797,6 +926,7 @@ def reconcile(architecture):
     items = {**elements, **{item['ref']: item for key in PRODUCT_KINDS.values() for item in architecture.items[key]}}
     reconcile_view_links(architecture, items, finding)
     reconcile_dates(architecture, items, finding)
+    reconcile_stress(architecture, stress, items, finding)
 
     # Product views against portfolio views; no evidence needed.
     for brick in architecture.items['bricks']:

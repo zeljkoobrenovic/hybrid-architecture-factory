@@ -32,7 +32,8 @@ PROJECT = ARCHITECTURES = DOCS = None
 ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#111827" stroke-width="1.3" '
               'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.6 2.6 3.9 5.8 '
               '3.9 9.5s-1.3 6.9-3.9 9.5M12 2.5C9.4 5.1 8.1 8.3 8.1 12s1.3 6.9 3.9 9.5"/></svg>')
-PAGES = {'index.html': 'hub.html', 'links/index.html': 'links.html', 'evidence/index.html': 'evidence.html'}
+PAGES = {'index.html': 'hub.html', 'links/index.html': 'links.html', 'evidence/index.html': 'evidence.html',
+         'stress/index.html': 'stress.html'}
 
 
 def configure(project):
@@ -95,7 +96,7 @@ def new_architecture(args):
         'name': name, 'title': f'{name} unified architecture',
         'description': args.description or f'{name}: {len(views)} views, linked.', 'disclaimer': '', 'views': views})
     write_json(destination / 'links.json', {'description': '', 'brickLinks': [], 'productLinks': [], 'dataLinks': [],
-                                            'customerLinks': [], 'teamLinks': [], 'outcomeLinks': [], 'viewLinks': [], 'rules': {}})
+                                            'customerLinks': [], 'teamLinks': [], 'stressorLinks': [], 'outcomeLinks': [], 'viewLinks': [], 'rules': {}})
     (destination / 'evidence').mkdir()
     print(f'Created {destination}\nAuthor links.json next; validate lists the product bricks that have no link yet.')
 

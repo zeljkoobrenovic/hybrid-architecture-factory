@@ -91,7 +91,7 @@ ${script}
     const KIND = {lifecycle: 'Retiring yet actively developed', cost: 'Cost rising on retiring systems', health: 'Unhealthy applications',
         standards: 'Development on containment standards', hosting: 'Hosting differs from the model', ownership: 'Built by another unit',
         alignment: 'Product and portfolio views disagree', licence: 'Low licence utilisation', footprint: 'No observed footprint', mapping: 'Links to review',
-        rating: 'Views rate the same item differently', dependency: 'Depends on something being retired', migration: 'Migration does not add up', timing: 'Dates do not fit', 'double-cost': 'Cost may be counted twice', capability: 'Capability without support', outcome: 'Customer outcomes at risk'};
+        rating: 'Views rate the same item differently', dependency: 'Depends on something being retired', migration: 'Migration does not add up', timing: 'Dates do not fit', 'double-cost': 'Cost may be counted twice', capability: 'Capability without support', outcome: 'Customer outcomes at risk', stress: 'Scenarios and risks'};
     const SEV = {high: '#dc2626', medium: '#d97706', low: '#94a3b8'};
     const unique = list => [...new Set(list)];
     const appsBehind = brick => unique(D.links.brickLinks.filter(l => l.brick === brick).flatMap(l => l.applications || []));
@@ -103,9 +103,10 @@ ${script}
         if (item && item.kind === 'kpi') return `<div class="three">${col('product', 'Product view', A.chip(item.customer) + ' ' + A.chip(subject))}${col('portfolio', 'Portfolio view', others)}` +
             col('evidence', 'Observed', '<span class="muted">nothing</span>') + '</div>';
         if (item) {
-            const apps = appsBehind(subject);
+            const scenario = D.stress.scenarios.find(s => s.stressor === subject);
+            const apps = scenario ? scenario.applications : appsBehind(subject);
             const obs = A.distinct(apps).reduce((t, a) => { const o = A.observed(a) || {}; return {cost: t.cost + (o.monthlyCost || 0), commits: t.commits + (o.commits90d || 0)}; }, {cost: 0, commits: 0});
-            return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status) + others)}` +
+            return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status) + (scenario ? scenario.bricks.map(b => A.chip(b)).join('') : others))}` +
                 col('portfolio', 'Portfolio view', apps.map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')) +
                 col('evidence', 'Observed', apps.some(A.observed) ? `${A.compact(obs.cost)} / month · ${obs.commits} commits` : '<span class="muted">nothing</span>') + '</div>';
         }

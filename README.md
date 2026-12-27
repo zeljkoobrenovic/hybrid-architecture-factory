@@ -73,7 +73,7 @@ the check during toolkit development.
 ```text
 _config/unified-architectures/<id>/
   architecture.json  name, title, description, disclaimer and the views
-  links.json         brickLinks, productLinks, dataLinks, customerLinks, teamLinks, outcomeLinks, viewLinks, rules
+  links.json         brickLinks, productLinks, dataLinks, customerLinks, teamLinks, stressorLinks, outcomeLinks, viewLinks, rules
   evidence/*.json    evidence files
 ```
 
@@ -100,7 +100,7 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 
 **References** always name their view, because IDs are unique only within one view:
 
-- `<view>:<product|brick|data|customer|team>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
+- `<view>:<product|brick|data|customer|team|stressor>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
 - `<view>:kpi/<customer-id>/<kpi-id>` for a KPI of a customer, such as `bux-product:kpi/cash/cash-c-09`;
 - `<view>:<element-id>` for an element of a portfolio view, such as `bux-portfolio:app-oms`.
 
@@ -113,6 +113,7 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 | `dataLinks` | `dataAsset` | `dataEntities` |
 | `customerLinks` | `customer` | `stakeholders` |
 | `teamLinks` | `team` | `units` (organization units) |
+| `stressorLinks` | `stressor` | `risks` |
 | `outcomeLinks` | `kpi` | `objectives` |
 
 ```json
@@ -143,6 +144,24 @@ that run on it. The even shares add up to the cost of all applications behind pr
 available (`availableFrom`, `availableUntil`). Link each team to its organization unit once; the owners of
 products and bricks follow. The dates are checked against the plateaus in which the applications behind a
 brick arrive and retire.
+
+**Stress test.** The Stress test page follows what breaks through the links, both ways:
+
+- *Scenarios* are the stressors of a productscape (`residuality.json`). From the bricks a scenario hits
+  follow the products and customers, the applications, their owners and the open work that changes them.
+- *What if it fails?* takes an application, a technology or an outside vendor down and shows which
+  bricks stop or lose a part, and which products and customers notice. It includes applications of
+  other views that use it. It knows nothing about standby systems, workarounds or interfaces.
+- *Risks* are those of the portfolio views, beside the scenarios that test them.
+
+Only `stressorLinks` is authored: join a scenario to a risk when both describe the same event. The page
+suggests risks on the same systems. Scenarios carry no probability; likelihood and impact stay with the
+risk. The Evidence page reports a scenario nobody is working on, a scenario called solved while its risk is
+open, and a high risk (likelihood × impact of at least the rule `highRisk`, 12 by default) that no scenario reaches.
+
+```json
+{"stressor": "bux-product:stressor/account-takeover", "risks": ["bux-portfolio:risk-ato-fraud"], "confidence": "high"}
+```
 
 **Outcome links** join a customer's KPI to the objectives that should improve it. That is all you
 author: the work packages behind an objective, the applications they change and whether the customer's

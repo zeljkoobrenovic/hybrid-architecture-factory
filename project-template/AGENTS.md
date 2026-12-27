@@ -18,7 +18,7 @@ Edit only these files:
 
 Every reference in links and evidence starts with a view ID from `architecture.json`:
 - `<view>:<id>` for an element of a portfolio view;
-- `<view>:<product|brick|data|customer>/<id>` for an item of a product view.
+- `<view>:<product|brick|data|customer|team|stressor>/<id>` for an item of a product view.
 
 Links are judgments: give each a confidence. Keep people data aggregated to organization units.
 

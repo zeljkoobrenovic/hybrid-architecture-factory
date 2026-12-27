@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Stress test (${name} unified architecture)</title>
+    ${style}
+    <style>
+        .split { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 22px; align-items: start; }
+        @media (max-width: 950px) { .split { grid-template-columns: 1fr; } }
+        .pick { border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; max-height: 72vh; }
+        .pick button { display: flex; width: 100%; gap: 10px; justify-content: space-between; align-items: baseline; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: #fff; padding: 9px 12px; cursor: pointer; font-size: 13.5px; }
+        .pick button small { display: block; color: var(--muted); font-size: 11.5px; }
+        .pick button b { font-weight: 500; white-space: nowrap; font-size: 12.5px; color: var(--stress); }
+        .pick button:hover { background: var(--surface); }
+        .pick button.on { background: var(--stress-soft); box-shadow: inset 3px 0 0 var(--stress); }
+        .story h2 { margin: 0 0 6px; font-size: 26px; font-weight: 400; }
+        .story .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 14px 0; }
+        .story h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 500; }
+        .story .facts p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-soft); }
+        .step { border-left: 3px solid var(--c); padding: 2px 0 10px 14px; margin-left: 6px; }
+        .step h4 b { color: var(--ink); }
+        .step .none { font-size: 13px; color: var(--muted); }
+        .step p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+        .row { margin: 3px 0; font-size: 12.5px; color: var(--muted); }
+    </style>
+</head>
+<body>
+<div class="page">
+    <div id="nav"></div>
+    <header class="hero" id="hero"></header>
+    <div class="tabs" id="tabs">
+        <button data-tab="scenarios">Scenarios</button>
+        <button data-tab="failures">What if it fails?</button>
+        <button data-tab="risks">Risks</button>
+    </div>
+    <section class="panel" id="panel_scenarios">
+        <p class="lead" id="scenario_note"></p>
+        <div class="toolbar"><input type="search" id="sq" placeholder="Find a scenario..."></div>
+        <div class="split"><div class="pick" id="slist"></div><div class="story" id="story"></div></div>
+    </section>
+    <section class="panel" id="panel_failures" hidden>
+        <p class="lead">Fail one system, technology or vendor and see who notices. A brick stops when every application behind it is down. When only some are, it loses a part, which may still be the part it cannot do without. This reads the links only: it knows nothing about standby systems, workarounds or interfaces, so treat it as the question to ask, not the answer.</p>
+        <div class="toolbar"><div class="segmented" id="fkind"></div><input type="search" id="fq" placeholder="Find a system..."><label><input type="checkbox" id="untested"> only without a scenario or risk</label></div>
+        <div class="split"><div class="pick" id="flist"></div><div class="story" id="failure"></div></div>
+    </section>
+    <section class="panel" id="panel_risks" hidden>
+        <p class="lead">The risks of the portfolio views, highest score first (likelihood × impact, 1–25), and the scenarios that test them. "Same systems" means only that both name the same application; link them when they describe the same event.</p>
+        <div id="risk_table"></div>
+    </section>
+    <div id="footer"></div>
+</div>
+<script src="${root}architecture.js"></script>
+${script}
+<script>
+    const D = A.D, S = D.stress, chips = list => list.map(x => A.chip(x)).join(' ');
+    const risks = A.ofType('risk'), score = r => (r.props.likelihood || 0) * (r.props.impact || 0);
+    const portfolio = A.viewsOf('portfolio').length > 0;
+    const HEX = {product: A.VIEW.product.hex, portfolio: A.VIEW.portfolio.hex};
+    A.nav('stress');
+    A.hero({view: 'stress', badge: 'What if', title: 'Stress test',
+        subtitle: 'What happens when something breaks: from a scenario to the systems and people behind it, and from a failing system to the customers in front of it.',
+        stats: [[S.scenarios.length, 'scenarios'], [S.failures.length, 'possible failures'], [risks.length, 'risks'], [S.scenarios.filter(s => s.risks.length).length, 'scenarios linked to a risk']].filter(x => x[0])});
+    const step = (color, title, list, none, note = '') => `<div class="step" style="--c:${color}"><h4>${title} <b>${list.length || ''}</b></h4>${chips(list) || `<div class="none">${none}</div>`}${note ? `<p>${note}</p>` : ''}</div>`;
+    const riskRow = r => `<div class="row">${A.chip(r)} <b>${score(A.P[r])}</b>/25 ${A.pill('risk', A.P[r].props.status)}</div>`;
+    const find = (id, text) => { const q = document.getElementById(id).value.trim().toLowerCase(); return !q || text.toLowerCase().includes(q); };
+
+    // ---------- scenarios ----------
+    A.setText('scenario_note', 'Scenarios come from the product views and carry no probability: the question is what survives, not how likely it is.' +
+        (portfolio ? ' Everything below the bricks follows from the links.' : ''));
+    let current = S.scenarios.length ? S.scenarios[0].stressor : '';
+    function drawScenarios() {
+        const list = S.scenarios.filter(s => { const x = A.item(s.stressor); return find('sq', [x.name, x.group, A.viewOf(x.ref).title].join(' ')); });
+        A.setText('slist', list.map(s => {
+            const x = A.item(s.stressor);
+            return `<button data-ref="${A.esc(s.stressor)}" class="${s.stressor === current ? 'on' : ''}"><span>${A.esc(x.name)}<small>${A.esc([x.group, A.several('product') ? A.viewOf(x.ref).title : ''].filter(Boolean).join(' · '))}</small></span><b>${s.products.length} product${s.products.length === 1 ? '' : 's'}</b></button>`;
+        }).join('') || '<div class="empty-note">No scenarios.</div>');
+        const s = S.scenarios.find(x => x.stressor === current);
+        if (!s) return;
+        const x = A.item(current), others = A.sameAs(current);
+        A.setText('story', `<h2>${A.esc(x.name)}</h2>${A.chip(current, 'Open the scenario')} ${A.pill('stress', x.status)}${others.length ? ' <span class="small muted">also</span> ' + chips(others) : ''}` +
+            `<div class="facts">${[['How we notice', x.detection], ['What we do', x.response], ['What to keep in the design', x.residue]].filter(f => f[1]).map(([t, v]) => `<div class="card"><h4>${t}</h4><p>${A.esc(v)}</p></div>`).join('')}</div>` +
+            step(HEX.product, 'Customers', s.customers, 'none known') + step(HEX.product, 'Products', s.products, 'none') + step(HEX.product, 'Bricks hit', s.bricks, 'the scenario names no brick') +
+            (portfolio ? step(HEX.portfolio, 'Applications behind them', s.applications, 'no link from these bricks') + step(HEX.portfolio, 'Who owns those', s.owners, 'no owner') +
+                step(HEX.portfolio, 'Open work that changes them', s.workPackages, 'nothing planned', s.workPackages.length ? 'They change the same systems; whether they include this response is for their owners to say.' : '') +
+                `<div class="step" style="--c:${HEX.portfolio}"><h4>Risks</h4>${s.risks.map(riskRow).join('') || '<div class="none">no risk linked to this scenario</div>'}` +
+                (s.nearRisks.length ? `<p>On the same systems, perhaps the same event:</p>${s.nearRisks.map(riskRow).join('')}` : '') + '</div>' : ''));
+    }
+    document.getElementById('slist').addEventListener('click', event => { const b = event.target.closest('button'); if (b) { current = b.dataset.ref; drawScenarios(); } });
+    document.getElementById('sq').addEventListener('input', drawScenarios);
+    drawScenarios();
+
+    // ---------- failures ----------
+    const KINDS = {application: 'Applications', technology: 'Technologies', vendor: 'Vendors'};
+    let kind = 'application', failing = null;
+    A.setText('fkind', Object.entries(KINDS).filter(([k]) => S.failures.some(f => f.kind === k)).map(([k, label]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${label}</button>`).join(''));
+    const label = f => f.ref && A.several('portfolio') ? A.viewOf(f.ref).title : '';
+    function drawFailures() {
+        const list = S.failures.filter(f => f.kind === kind && find('fq', f.name + ' ' + label(f)) && (!document.getElementById('untested').checked || (!f.scenarios.length && !f.risks.length)));
+        if (!list.includes(failing)) failing = list[0];
+        A.setText('flist', list.map(f => `<button data-i="${S.failures.indexOf(f)}" class="${f === failing ? 'on' : ''}"><span>${A.esc(f.name)}<small>${A.esc([label(f), !f.scenarios.length && !f.risks.length ? 'no scenario or risk' : ''].filter(Boolean).join(' · '))}</small></span>` +
+            `<b>${[f.lost.length && f.lost.length + ' stop', f.hurt.length && f.hurt.length + ' lose a part'].filter(Boolean).join(' · ') || f.products.length + ' products'}</b></button>`).join('') || '<div class="empty-note">Nothing matches.</div>');
+        const f = failing;
+        const down = f ? f.applications.filter(a => a !== f.ref) : [];
+        A.setText('failure', !f ? '' : `<h2>${A.esc(f.name)} fails</h2>${f.ref ? A.chip(f.ref, 'Open its page') : ''}` + '<div style="height:12px"></div>' +
+            (down.length ? step(HEX.portfolio, f.kind === 'application' ? 'Goes down with it' : 'Applications that go down', down, '') : '') +
+            step('#dc2626', 'Bricks that stop', f.lost, 'none') + step('#d97706', 'Bricks that lose a part', f.hurt, 'none') +
+            step(HEX.product, 'Products affected', f.products, 'none') + step(HEX.product, 'Customers who notice', f.customers, 'none known') +
+            step('#be123c', 'Scenarios that reach these systems', f.scenarios, 'none: nobody has asked this question yet') +
+            `<div class="step" style="--c:#be123c"><h4>Risks</h4>${f.risks.map(riskRow).join('') || '<div class="none">none registered</div>'}</div>`);
+    }
+    document.getElementById('fkind').addEventListener('click', event => {
+        const b = event.target.closest('button'); if (!b) return;
+        kind = b.dataset.k;
+        document.querySelectorAll('#fkind button').forEach(x => x.classList.toggle('on', x === b));
+        drawFailures();
+    });
+    document.getElementById('flist').addEventListener('click', event => { const b = event.target.closest('button'); if (b) { failing = S.failures[b.dataset.i]; drawFailures(); } });
+    document.getElementById('fq').addEventListener('input', drawFailures);
+    document.getElementById('untested').addEventListener('change', drawFailures);
+    drawFailures();
+
+    // ---------- risks ----------
+    const none = '<span class="muted small">none</span>';
+    A.setText('risk_table', `<table class="data"><thead><tr><th>Risk</th><th class="num">Score</th><th>Status</th><th>Scenario</th><th>Scenarios on the same systems</th><th>Mitigated by</th></tr></thead><tbody>` +
+        risks.sort((a, b) => score(b) - score(a)).map(r => `<tr><td>${A.chip(r.ref)}<div class="small muted">${A.esc(r.props.mitigation || '')}</div></td><td class="num"><b>${score(r) || '?'}</b></td><td>${A.pill('risk', r.props.status)}</td>` +
+            `<td>${chips(S.scenarios.filter(s => s.risks.includes(r.ref)).map(s => s.stressor)) || none}</td><td>${chips(S.scenarios.filter(s => s.nearRisks.includes(r.ref)).map(s => s.stressor)) || none}</td><td>${chips(r.props.mitigatedByIds || []) || none}</td></tr>`).join('') + '</tbody></table>');
+
+    document.querySelector('[data-tab="failures"]').hidden = !S.failures.length;
+    document.querySelector('[data-tab="risks"]').hidden = !risks.length;
+    A.tabs('tabs', 'scenarios');
+    A.footer();
+</script>
+</body>
+</html>

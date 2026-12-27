@@ -36,6 +36,7 @@
         .v-product { --c: var(--product); --soft: var(--product-soft); --edge: var(--product-line); }
         .v-portfolio { --c: var(--portfolio); --soft: var(--portfolio-soft); --edge: var(--portfolio-line); }
         .v-links { --c: var(--links); --soft: var(--links-soft); --edge: var(--links-line); }
+        .v-stress { --c: var(--stress); --soft: var(--stress-soft); --edge: var(--stress-line); }
         .v-evidence { --c: var(--evidence); --soft: var(--evidence-soft); --edge: var(--evidence-line); }
         .headlines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
         @media (max-width: 950px) { .headlines { grid-template-columns: 1fr; } }
@@ -159,6 +160,15 @@ ${script}
         });
         return s + '</svg>';
     }
+    /* The failures that stop the most bricks, or without a portfolio view the scenarios that hit the most products. */
+    function stressPreview() {
+        const rows = (D.stress.failures.length ? D.stress.failures.filter(f => f.kind === 'application').map(f => [f.name, f.lost.length + f.hurt.length, 'bricks'])
+            : D.stress.scenarios.map(s => [A.item(s.stressor).name, s.products.length, 'products'])).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const max = Math.max(...rows.map(r => r[1]), 1);
+        return '<svg viewBox="0 0 640 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + rows.map(([name, n, unit], i) =>
+            `<text x="300" y="${35 + i * 33}" font-size="12" text-anchor="end" fill="#475569">${A.esc(name.length > 42 ? name.slice(0, 41) + '…' : name)}</text>` +
+            `<rect x="310" y="${20 + i * 33}" width="${230 * n / max}" height="22" rx="5" fill="#fb7185"/><text x="${318 + 230 * n / max}" y="${35 + i * 33}" font-size="12" fill="#475569">${n} ${unit}</text>`).join('') + '</svg>';
+    }
     const coverage = R.coverage, both = A.viewsOf('product').length > 0 && A.viewsOf('portfolio').length > 0;
     const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
     const portfolioOnlyApps = A.ofType('application').filter(a => !A.directProducts(a.ref).length && !D.links.brickLinks.some(l => (l.applications || []).includes(a.ref))).length;
@@ -195,6 +205,9 @@ ${script}
             'Observed cost, code activity, incidents, licences and head count, pointed at items in any view, and the findings where a view and the evidence disagree.',
             [[D.evidence.fragments.length, 'records'], [pct(coverage.cost.mapped, coverage.cost.total) + '%', 'of cost explained'], [R.findings.length, 'findings'], [R.orphans.length, 'unmapped']],
             'Open the evidence'),
+        ...(D.stress.scenarios.length || D.stress.failures.length ? [card('stress', 'stress/index.html', stressPreview(), 'What if', 'What happens when something breaks?',
+            both ? 'Scenarios from the product views followed to the systems, owners and work packages behind them, and failing systems followed to the products and customers they hit.' : 'The scenarios of all views, and the products and customers each one hits.',
+            [[D.stress.scenarios.length, 'scenarios'], [A.ofType('risk').length, 'risks'], [D.stress.failures.length, 'possible failures']].filter(x => x[0]), 'Open the stress test')] : []),
     ].join(''));
 
     // ---------- headlines ----------
