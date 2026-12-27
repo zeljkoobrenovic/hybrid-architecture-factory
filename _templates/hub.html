@@ -91,7 +91,7 @@ ${script}
         const capsLinked = new Set(D.links.brickLinks.flatMap(l => l.capabilities || [])).size;
         const products = A.viewsOf('product'), portfolios = A.viewsOf('portfolio');
         const target = type => A.several(type) ? '#views' : A.viewUrl(A.viewsOf(type)[0].id);
-        const several = type => A.several(type) ? `${A.viewsOf(type).length} ${type}-centric views` : type + '-centric';
+        const several = type => A.several(type) ? `${A.viewsOf(type).length} ${A.VIEW[type].centric} views` : A.VIEW[type].centric;
         const check = (x1, x2, label) => `<line x1="${x1}" y1="258" x2="${x2}" y2="142" stroke="#b45309" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#ah)"/><text x="${label}" y="214" font-size="11" fill="#b45309" text-anchor="middle">checks</text>`;
         A.setText('diagram', `<svg viewBox="0 0 560 360" role="img" aria-label="Product and portfolio views, joined by links and checked by evidence">` +
             '<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker></defs>' +
@@ -178,7 +178,7 @@ ${script}
         `<div class="counts">${counts.map(([v, l]) => `<span><b>${v}</b> ${l}</span>`).join('')}</div><div class="open">${open} →</div></div></div></a>`;
     const img = v => v.media ? `<img src="${v.media}" alt="">` : A.icon(v.type, A.VIEW[v.type].hex, 1);
     const TEXT = {
-        product: ['Product-centric', 'What do we build, for whom, and why?',
+        product: ['Customer-centric', 'What do we build, for whom, and why?',
             'Customers and their jobs, the products they buy, and the product bricks those products are assembled from: owned by product and stream teams and changed continuously.'],
         portfolio: ['Portfolio-centric', 'What do we have, and how do we move it under control?',
             'Capabilities, the application portfolio with TIME ratings, data, technology standards, plateaus and decisions: governed through lifecycle, standards and architecture boards.'],
@@ -206,7 +206,7 @@ ${script}
             [[D.evidence.fragments.length, 'records'], [pct(coverage.cost.mapped, coverage.cost.total) + '%', 'of cost explained'], [R.findings.length, 'findings'], [R.orphans.length, 'unmapped']],
             'Open the evidence'),
         ...(D.stress.scenarios.length || D.stress.failures.length ? [card('stress', 'stress/index.html', stressPreview(), 'What if', 'What happens when something breaks?',
-            both ? 'Scenarios from the product views followed to the systems, owners and work packages behind them, and failing systems followed to the products and customers they hit.' : 'The scenarios of all views, and the products and customers each one hits.',
+            both ? 'Scenarios from the productscapes followed to the systems, owners and work packages behind them, and failing systems followed to the products and customers they hit.' : 'The scenarios of all views, and the products and customers each one hits.',
             [[D.stress.scenarios.length, 'scenarios'], [A.ofType('risk').length, 'risks'], [D.stress.failures.length, 'possible failures']].filter(x => x[0]), 'Open the stress test')] : []),
     ].join(''));
 

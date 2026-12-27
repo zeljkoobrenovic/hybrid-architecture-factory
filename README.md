@@ -1,12 +1,12 @@
 # Unified architecture factory
 
-A toolkit for unified architecture: it links product-centric and
+A toolkit for unified architecture: it links customer-centric and
 portfolio-centric views of an organisation and checks them against evidence. It holds
 the page templates, the generator and the project template. Python 3.10+ standard library only.
 
 | Way of working | Toolkit | Examples |
 | --- | --- | --- |
-| Product-centric | `productscape-factory` | `productscape-examples` |
+| Customer-centric | `productscape-factory` | `productscape-examples` |
 | Portfolio-centric | `ea-factory` | `ea-examples` |
 | Unified | `unified-architecture-factory` | `unified-architecture-examples` |
 
@@ -14,17 +14,17 @@ The first two work on their own and know nothing about this one.
 
 ## What it shows
 
-A unified architecture has **two or more views, in any mix**: several product views, several
+A unified architecture has **two or more views, in any mix**: several productscapes, several
 portfolio views, or only one type.
 
 | Part | Centred on | Where it comes from |
 | --- | --- | --- |
-| **Product views** | customers, products and the product bricks they are built from | Productscape domains |
+| **Productscapes** | customers, products and the product bricks they are built from | Productscape domains |
 | **Portfolio views** | capabilities, the application portfolio, standards, roadmap and governance | ea-factory architectures |
 | **Links** | how products and bricks map onto applications, and so onto the capabilities those support, data assets onto data entities, customers onto stakeholders; and how two views of the same type connect | authored in `links.json` |
 | **Evidence** | what is observed (cost, code activity, incidents, licences, head count), and where it contradicts a view | collected outside, stored in `evidence/` |
 
-Add a product view per product domain with its own customers and teams. Add a portfolio view
+Add a productscape per product domain with its own customers and teams. Add a portfolio view
 only where governance is separate, with its own owner and decision rights (a group and a
 subsidiary, a merger, autonomous regions); not per department, and not for current and target
 states, which plateaus already cover.
@@ -89,18 +89,18 @@ the `<group>/<id>` of the EA site:
 
 Optional view fields:
 
-- `title`: the name in the nav. The default is "Product view" or "Portfolio view", or the
+- `title`: the name in the nav. The default is "Productscape" or "Portfolio view", or the
   source's own name when there are several views of that type.
 - `scope`: one sentence on what this view covers, shown on its card.
-- `partialLinks`: `true` turns off the warning about this product view's unlinked bricks.
+- `partialLinks`: `true` turns off the warning about this productscape's unlinked bricks.
 
-A product view is read from the domain's source JSON: products, the bricks that products are
+A productscape is read from the domain's source JSON: products, the bricks that products are
 deployed with, customers and data assets. A portfolio view is read from the built EA site's
 `repository.js`, the published contract of an ea-factory site.
 
 **References** always name their view, because IDs are unique only within one view:
 
-- `<view>:<product|brick|data|customer|team|stressor>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
+- `<view>:<product|brick|data|customer|team|stressor>/<id>` for an item of a productscape, such as `bux-product:brick/ordr`;
 - `<view>:kpi/<customer-id>/<kpi-id>` for a KPI of a customer, such as `bux-product:kpi/cash/cash-c-09`;
 - `<view>:<element-id>` for an element of a portfolio view, such as `bux-portfolio:app-oms`.
 
@@ -219,7 +219,7 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Unhealthy applications | An application has frequent P1 incidents |
 | Low licence utilisation | Active users are a small share of licensed seats |
 | No observed footprint | A live application has no evidence at all, in a portfolio view that has some |
-| Product and portfolio views disagree | A brick the product view invests in runs only on tolerate or eliminate applications, or runs partly on applications being eliminated |
+| Product and portfolio views disagree | A brick the productscape invests in runs only on tolerate or eliminate applications, or runs partly on applications being eliminated |
 | Views rate the same item differently | One view marks a `same-as` item as leaving (migrate, eliminate, containment, retired, sunset, divest) and another does not |
 | Depends on something being retired | An item `uses` something its own view rates as leaving |
 | Migration does not add up | The target of `migrates-to` is itself leaving, or the item that migrates is still rated invest or tolerate |
@@ -240,7 +240,7 @@ Records that point at nothing are listed as unmapped.
 - view links inside one view, between views of different types, or that contradict each other;
 - unknown fields in links, and duplicate evidence IDs.
 
-It gives one warning per product view that lists the bricks with no link, and one per link that
+It gives one warning per productscape that lists the bricks with no link, and one per link that
 names capabilities or applications it does not need to. `--strict` treats
 warnings as errors.
 

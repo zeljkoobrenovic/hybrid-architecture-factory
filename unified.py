@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified architecture: link product-centric and portfolio-centric views, and check them
+"""Unified architecture: link customer-centric and portfolio-centric views, and check them
 against evidence.
 
   python3 unified.py new ID --product [VIEW=]PROJECT:GROUP/ID ... --portfolio [VIEW=]PROJECT:GROUP/ID ...
@@ -7,7 +7,7 @@ against evidence.
   python3 unified.py validate [ID ...|--all] [--strict]
   python3 unified.py build [ID ...|--all]
 
-Product views (Productscape domains) and portfolio views (ea-factory sites) are read, never
+Productscapes and portfolio views (ea-factory sites) are read, never
 written. Build them first; the generated pages link into their published sites.
 
 Run from a data project, whose thin launcher forwards here, or pass --project PATH.

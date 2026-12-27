@@ -62,7 +62,7 @@
         <button data-tab="gaps">One view only</button>
     </div>
     <section class="panel" id="panel_crosswalk">
-        <p class="lead">A product is assembled from bricks (product view), and a brick runs on applications (portfolio view). It delivers the capabilities those applications support, unless its link names them. Click any item to follow its chain across both views; click it again to clear.</p>
+        <p class="lead">A product is assembled from bricks (productscape), and a brick runs on applications (portfolio view). It delivers the capabilities those applications support, unless its link names them. Click any item to follow its chain across both views; click it again to clear.</p>
         <div class="toolbar">
             <input type="search" id="q" placeholder="Find an item...">
             <span id="viewFilter"></span>
@@ -84,7 +84,7 @@
         <div id="products"></div>
     </section>
     <section class="panel" id="panel_teams" hidden>
-        <p class="lead">Who decides about what. A team owns products and bricks in the product view and belongs to a unit in the portfolio view. The last column counts the applications behind its bricks by the unit that owns them: what a team cannot change alone.</p>
+        <p class="lead">Who decides about what. A team owns products and bricks in the productscape and belongs to a unit in the portfolio view. The last column counts the applications behind its bricks by the unit that owns them: what a team cannot change alone.</p>
         <div id="teams"></div>
     </section>
     <section class="panel" id="panel_data" hidden>
@@ -92,11 +92,11 @@
         <div id="data"></div>
     </section>
     <section class="panel" id="panel_customers" hidden>
-        <p class="lead">Customer types in the product view are people with jobs to be done; in the portfolio view they are stakeholder groups with concerns.</p>
+        <p class="lead">Customer types in the productscape are people with jobs to be done; in the portfolio view they are stakeholder groups with concerns.</p>
         <div id="customers"></div>
     </section>
     <section class="panel" id="panel_between" hidden>
-        <p class="lead">Links between two product views or two portfolio views: the same thing modelled twice, something one view uses from another, or something replaced by an item in another view. Evidence on two items that are the same is counted once.</p>
+        <p class="lead">Links between two productscapes or two portfolio views: the same thing modelled twice, something one view uses from another, or something replaced by an item in another view. Evidence on two items that are the same is counted once.</p>
         <div id="between"></div>
     </section>
     <section class="panel" id="panel_gaps" hidden>
@@ -119,7 +119,7 @@ ${script}
     const allApps = A.ofType('application');
     const toReview = [...L.brickLinks, ...L.viewLinks].filter(l => (l.confidence || 'high') !== 'high').length;
     A.hero({view: 'links', badge: 'Between the views', title: 'Links',
-        subtitle: !both ? `How the ${D.views[0].type}-centric views connect: what one view uses from another, and what they share.` : 'How product-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders), and how views of the same type connect.',
+        subtitle: !both ? `How the ${A.VIEW[D.views[0].type].centric} views connect: what one view uses from another, and what they share.` : 'How customer-centric abstractions (products, bricks, data assets, customers) connect to portfolio-centric ones (capabilities, applications, data entities, stakeholders), and how views of the same type connect.',
         stats: both
             ? [[`${bricksLinked.size}/${D.bricks.length}`, 'bricks linked'], [`${capsLinked.size}/${allCaps.length}`, 'capabilities behind a brick'],
                 [`${appsLinked.size}/${allApps.length}`, 'applications behind a product'], [toReview, 'links to review']]
@@ -171,7 +171,7 @@ ${script}
     }
     function drawColumns() {
         const all = document.getElementById('showAll').checked;
-        // Without "show all", keep only what the product views on screen link to.
+        // Without "show all", keep only what the productscapes on screen link to.
         const visible = new Set(L.brickLinks.filter(l => shown(A.productItem(l.brick), 'product')).flatMap(l => [...(l.capabilities || []), ...(l.applications || [])]));
         D.products.filter(p => shown(p, 'product')).forEach(p => directOf(p.ref).forEach(a => visible.add(a)));
         const caps = allCaps.filter(c => shown(c, 'portfolio') && (all || visible.has(c.ref)));
@@ -185,8 +185,8 @@ ${script}
             return (label ? `<div class="grp">${A.esc(label)}</div>` : '') + g.items.map(render).join('');
         }).join('');
         A.setText('xw', '<svg class="edges" id="edges"></svg>' +
-            `<div class="col product"><h3>Products</h3><div class="sub">product view</div>${groups(products, 'product', () => '', p => itemHtml(p.ref, 'product', p.name))}</div>` +
-            `<div class="col product"><h3>Product bricks</h3><div class="sub">product view</div>${groups(bricks, 'product', b => b.group.split(' / ').slice(-1)[0],
+            `<div class="col product"><h3>Products</h3><div class="sub">productscape</div>${groups(products, 'product', () => '', p => itemHtml(p.ref, 'product', p.name))}</div>` +
+            `<div class="col product"><h3>Product bricks</h3><div class="sub">productscape</div>${groups(bricks, 'product', b => b.group.split(' / ').slice(-1)[0],
                 b => itemHtml(b.ref, 'product', b.name, A.pill('status', b.status), !bricksLinked.has(b.ref)))}</div>` +
             `<div class="col backbone"><h3>Capabilities</h3><div class="sub">portfolio view · the shared backbone</div>${groups(caps, 'portfolio', c => (A.P[c.parent] || {}).name || '',
                 c => itemHtml(c.ref, 'backbone', c.name, '', !capsLinked.has(c.ref)))}</div>` +
@@ -297,7 +297,7 @@ ${script}
     const appsOfTeam = t => [...new Set(D.bricks.filter(b => b.team === t.ref).flatMap(b => L.brickLinks.filter(l => l.brick === b.ref).flatMap(l => l.applications || [])))];
     const chips = list => list.map(x => A.chip(x.ref)).join(' ') || '<span class="muted small">none</span>';
     const unowned = [...D.products, ...D.bricks].filter(x => !x.team && D.teams.some(t => t.view === x.view));
-    A.setText('teams', table(['Team (product view)', 'Unit (portfolio view)', 'Products', 'Bricks', 'Applications behind its bricks, by owner'], D.teams.map(t => {
+    A.setText('teams', table(['Team (productscape)', 'Unit (portfolio view)', 'Products', 'Bricks', 'Applications behind its bricks, by owner'], D.teams.map(t => {
         const units = (L.teamLinks.find(l => l.team === t.ref) || {}).units || [], owners = {};
         appsOfTeam(t).forEach(a => { const o = A.P[a].props.ownerId || ''; owners[o] = (owners[o] || 0) + 1; });
         const byOwner = Object.entries(owners).sort((a, b) => units.includes(b[0]) - units.includes(a[0]) || b[1] - a[1]);
@@ -316,14 +316,14 @@ ${script}
         `<td>${w.changes.map(a => `<div class="small">${A.chip(a)} ${w.reached.includes(a) ? '<span class="muted" title="A product of this customer runs on it">✓</span>' : ''}</div>`).join('') || '<span class="muted small">no application named</span>'}</td></tr>`; };
     const outcomesOf = c => L.outcomeLinks.filter(l => A.item(l.kpi).customer === c.ref);
     A.setText('outcomes', D.customers.filter(c => outcomesOf(c).length).map(c => `<div class="section-title">${A.chip(c.ref)}</div>` +
-        table(['Customer KPI (product view)', 'Objective (portfolio view)', 'Confidence', 'Work packages, by end', 'Applications they change'], outcomesOf(c).flatMap(l => l.work.map(w => outcomeRow(l, w))))).join('') ||
+        table(['Customer KPI (productscape)', 'Objective (portfolio view)', 'Confidence', 'Work packages, by end', 'Applications they change'], outcomesOf(c).flatMap(l => l.work.map(w => outcomeRow(l, w))))).join('') ||
         '<div class="empty-note">No customer KPI is linked to an objective yet.</div>');
 
-    A.setText('data', table(['Data asset (product view)', 'Data entities (portfolio view)', 'Confidence'], D.dataAssets.map(d => {
+    A.setText('data', table(['Data asset (productscape)', 'Data entities (portfolio view)', 'Confidence'], D.dataAssets.map(d => {
         const l = L.dataLinks.find(x => x.dataAsset === d.ref) || {};
         return `<tr><td>${A.chip(d.ref)}<div class="small muted">${A.esc(d.group)}</div></td><td>${(l.dataEntities || []).map(e => A.chip(e)).join(' ') || '<span class="muted small">unlinked</span>'}</td><td>${A.pill('confidence', l.confidence || (l.dataEntities ? 'high' : ''))}</td></tr>`;
     })));
-    A.setText('customers', table(['Customer type (product view)', 'Stakeholder group (portfolio view)'], D.customers.map(c => {
+    A.setText('customers', table(['Customer type (productscape)', 'Stakeholder group (portfolio view)'], D.customers.map(c => {
         const l = L.customerLinks.find(x => x.customer === c.ref) || {};
         return `<tr><td>${A.chip(c.ref)}<div class="small muted">${A.esc(c.group)}</div></td><td>${(l.stakeholders || []).map(s => A.chip(s)).join(' ') || '<span class="muted small">unlinked</span>'}</td></tr>`;
     })));

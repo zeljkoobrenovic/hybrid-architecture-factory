@@ -1,7 +1,7 @@
 # Unified architecture data project
 
 This project owns `_config/unified-architectures/<id>/` and the generated `docs/`. A unified
-architecture joins two or more views, each a product view (a Productscape domain) or a
+architecture joins two or more views, each a productscape (a Productscape domain) or a
 portfolio view (an ea-factory architecture), and adds links and evidence.
 
 The templates and generator belong to the separate **unified-architecture-factory**
@@ -18,7 +18,7 @@ Edit only these files:
 
 Every reference in links and evidence starts with a view ID from `architecture.json`:
 - `<view>:<id>` for an element of a portfolio view;
-- `<view>:<product|brick|data|customer|team|stressor>/<id>` for an item of a product view.
+- `<view>:<product|brick|data|customer|team|stressor>/<id>` for an item of a productscape.
 
 Links are judgments: give each a confidence. Keep people data aggregated to organization units.
 

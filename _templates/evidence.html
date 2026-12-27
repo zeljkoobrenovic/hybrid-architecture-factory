@@ -100,18 +100,18 @@ ${script}
         const col = (view, title, body) => `<div style="--c:${A.VIEW[view].hex}"><h5>${title}</h5>${body}</div>`;
         const item = A.productItem(subject);
         const others = related.map(x => A.chip(x) + ' ' + A.rating(x)).join(' ');
-        if (item && item.kind === 'kpi') return `<div class="three">${col('product', 'Product view', A.chip(item.customer) + ' ' + A.chip(subject))}${col('portfolio', 'Portfolio view', others)}` +
+        if (item && item.kind === 'kpi') return `<div class="three">${col('product', 'Productscape', A.chip(item.customer) + ' ' + A.chip(subject))}${col('portfolio', 'Portfolio view', others)}` +
             col('evidence', 'Observed', '<span class="muted">nothing</span>') + '</div>';
         if (item) {
             const scenario = D.stress.scenarios.find(s => s.stressor === subject);
             const apps = scenario ? scenario.applications : appsBehind(subject);
             const obs = A.distinct(apps).reduce((t, a) => { const o = A.observed(a) || {}; return {cost: t.cost + (o.monthlyCost || 0), commits: t.commits + (o.commits90d || 0)}; }, {cost: 0, commits: 0});
-            return `<div class="three">${col('product', 'Product view', A.chip(subject) + ' ' + A.pill('status', item.status) + (scenario ? scenario.bricks.map(b => A.chip(b)).join('') : others))}` +
+            return `<div class="three">${col('product', 'Productscape', A.chip(subject) + ' ' + A.pill('status', item.status) + (scenario ? scenario.bricks.map(b => A.chip(b)).join('') : others))}` +
                 col('portfolio', 'Portfolio view', apps.map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')) +
                 col('evidence', 'Observed', apps.some(A.observed) ? `${A.compact(obs.cost)} / month · ${obs.commits} commits` : '<span class="muted">nothing</span>') + '</div>';
         }
         const e = A.P[subject] || {props: {}}, o = A.observed(subject);
-        return `<div class="three">${col('product', 'Product view', [...A.directProducts(subject), ...bricksBehind(subject)].map(b => A.chip(b)).join('') || '<span class="muted">behind no product or brick</span>')}` +
+        return `<div class="three">${col('product', 'Productscape', [...A.directProducts(subject), ...bricksBehind(subject)].map(b => A.chip(b)).join('') || '<span class="muted">behind no product or brick</span>')}` +
             col('portfolio', 'Portfolio view', A.chip(subject) + ' ' + A.pill('time', e.props.time) + A.pill('standard', e.props.standardStatus) + A.pill('lifecycle', e.props.lifecycle) + others) +
             col('evidence', 'Observed', o ? `${A.money(o.monthlyCost)} / month · ${o.commits90d} commits · ${o.p1Incidents90d} P1` : '<span class="muted">nothing</span>') + '</div>';
     }

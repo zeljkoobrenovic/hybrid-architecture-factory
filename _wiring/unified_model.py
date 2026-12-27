@@ -13,7 +13,7 @@ The views are read, never written. There can be several of each type:
 
 Every reference names its view, because IDs are only unique within one view:
   <view>:<element-id>                             an element of a portfolio view
-  <view>:<product|brick|data|customer>/<id>       an item of a product view
+  <view>:<product|brick|data|customer>/<id>       an item of a productscape
 """
 import json
 import os
@@ -22,6 +22,7 @@ import re
 
 CONFIDENCE = ('high', 'medium', 'low')
 VIEW_TYPES = ('product', 'portfolio')
+VIEW_TITLES = {'product': 'Productscape', 'portfolio': 'Portfolio view'}
 PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers', 'team': 'teams', 'stressor': 'stressors'}
 DEFAULT_RULES = {
     'activeCommits90d': 25,        # commits in 90 days that count as active development
@@ -36,7 +37,7 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
-# ---------------------------------------------------------------- product view (Productscape)
+# ---------------------------------------------------------------- productscape
 
 def walk_bricks(groups, path=()):
     for group in groups or []:
@@ -185,7 +186,7 @@ def load_portfolio_view(site_dir, view_id):
 
 # ---------------------------------------------------------------- the unified architecture
 
-# links.json: list name -> (the product-view item it starts from, its kind, the reference fields into portfolio views)
+# links.json: list name -> (the productscape item it starts from, its kind, the reference fields into portfolio views)
 LINK_SHAPES = {
     'brickLinks': ('brick', 'brick', {'capabilities': 'capability', 'applications': 'application'}),
     'productLinks': ('product', 'product', {'applications': 'application'}),
@@ -216,8 +217,8 @@ class UnifiedArchitecture:
         self.warnings = []
         self.config = {}
         self.views = []      # in the order of architecture.json
-        self.items = {key: [] for key in PRODUCT_KINDS.values()}  # product-view items of all product views
-        self.kpis = {}       # ref -> KPI of a customer in a product view
+        self.items = {key: [] for key in PRODUCT_KINDS.values()}  # productscape items of all productscapes
+        self.kpis = {}       # ref -> KPI of a customer in a productscape
         self.product_refs = {}   # ref -> kind
         self.elements = {}   # ref -> element, of all portfolio views
         self.links = {}
@@ -296,7 +297,7 @@ class UnifiedArchitecture:
                 self.media[view_id] = site / 'media/overview.jpg'
             only = sum(v.get('type') == kind for v in views) == 1
             self.views.append({'id': view_id, 'type': kind, 'name': loaded['name'], 'description': loaded['description'],
-                               'title': view.get('title') or (f'{kind.capitalize()} view' if only else loaded['name']),
+                               'title': view.get('title') or (VIEW_TITLES[kind] if only else loaded['name']),
                                'scope': view.get('scope', ''), 'partialLinks': view.get('partialLinks') is True,
                                'site': os.path.relpath(site, self.docs).replace(os.sep, '/') + '/',
                                'typeNames': loaded.get('typeNames', {})})
@@ -359,7 +360,7 @@ class UnifiedArchitecture:
             self.derive_product_applications()
             self.derive_outcome_work()
         self.rules.update(links.get('rules') or {})
-        # One warning per product view, so an architecture with many views stays readable.
+        # One warning per productscape, so an architecture with many views stays readable.
         linked = {item.get('brick') for item in self.links['brickLinks']}
         linked |= {ref for brick in linked for ref in self.same.get(brick, ())}
         if any(v['type'] == 'portfolio' for v in self.views):
@@ -455,7 +456,7 @@ class UnifiedArchitecture:
         self.links['outcomeLinks'] = resolved
 
     def load_view_links(self, view_links):
-        """Links between two product views or two portfolio views."""
+        """Links between two productscapes or two portfolio views."""
         self.links['viewLinks'] = view_links
         seen, groups = set(), {}
         for i, item in enumerate(view_links):
@@ -478,7 +479,7 @@ class UnifiedArchitecture:
                 continue
             if (kinds[0] in PRODUCT_KINDS) != (kinds[1] in PRODUCT_KINDS):
                 self.error(where, 'from and to must be in views of the same type; use brickLinks, productLinks, dataLinks '
-                                  'or customerLinks between a product view and a portfolio view')
+                                  'or customerLinks between a productscape and a portfolio view')
                 continue
             if not any(kinds[0] in a and kinds[1] in b for a, b in VIEW_LINK_TYPES[kind]) or (kind != 'uses' and kinds[0] != kinds[1]):
                 self.error(where, f'{kind} cannot link {kinds[0]} to {kinds[1]}')
@@ -535,7 +536,7 @@ class UnifiedArchitecture:
     def stress_test(self):
         """Follow what breaks through the links, both ways.
 
-        scenarios: what a stressor of a product view reaches: its bricks, the applications behind them, their owners,
+        scenarios: what a stressor of a productscape reaches: its bricks, the applications behind them, their owners,
         the open work packages that change them, and the risks of the portfolio views.
         failures: what stops when an application, a technology or a vendor fails. Nothing here is authored but stressorLinks."""
         same = lambda ref: self.same.get(ref, [ref])
@@ -616,7 +617,7 @@ class UnifiedArchitecture:
     # ---------- output ----------
 
     def used_kpis(self):
-        """The linked KPIs and those above them; a pyramid has many more, and the product view shows them."""
+        """The linked KPIs and those above them; a pyramid has many more, and the productscape shows them."""
         used = {}
         for ref in [link['kpi'] for link in self.links['outcomeLinks']] + [s for f in self.evidence['fragments'] for s in f.get('subjects') or []]:
             while ref in self.kpis and ref not in used:
@@ -773,7 +774,7 @@ def reconcile_view_links(architecture, items, finding):
 
 
 def reconcile_stress(architecture, stress, items, finding):
-    """Scenarios of the product views against the plans and risks of the portfolio views."""
+    """Scenarios of the productscapes against the plans and risks of the portfolio views."""
     elements, stated = architecture.elements, lambda ref: items[ref]['name']
     tested = set()
     for scenario in stress['scenarios']:
@@ -783,7 +784,7 @@ def reconcile_stress(architecture, stress, items, finding):
         mitigated = any(elements[r]['props'].get('mitigatedByIds') for r in scenario['risks'])
         if stressor['status'] in ('integrated', 'already-survived') and open_risks:
             finding('stress', 'medium', stressor['ref'], 'Called solved in one view, an open risk in the other',
-                    f'The product view marks this scenario {stressor["status"]}; the portfolio view still has '
+                    f'The productscape marks this scenario {stressor["status"]}; the portfolio view still has '
                     f'{", ".join(stated(r) for r in open_risks)} as open.', related=open_risks)
         if stressor['status'] == 'candidate' and scenario['applications'] and not scenario['workPackages'] and not mitigated:
             finding('stress', 'medium', stressor['ref'], 'A scenario nobody is working on',
@@ -801,7 +802,7 @@ def reconcile_stress(architecture, stress, items, finding):
         if score >= architecture.rules['highRisk'] and systems:
             finding('stress', 'medium', ref, 'High risk without a stress test',
                     f'{risk["name"]} scores {score} of 25 on {", ".join(stated(a) for a in systems)}, which products run on, '
-                    'but no scenario of a product view reaches these systems.', related=systems)
+                    'but no scenario of a productscape reaches these systems.', related=systems)
 
 
 def reconcile(architecture, stress):
@@ -928,14 +929,14 @@ def reconcile(architecture, stress):
     reconcile_dates(architecture, items, finding)
     reconcile_stress(architecture, stress, items, finding)
 
-    # Product views against portfolio views; no evidence needed.
+    # Productscapes against portfolio views; no evidence needed.
     for brick in architecture.items['bricks']:
         links = [link for link in architecture.links['brickLinks'] if link.get('brick') == brick['ref']]
         behind = dict.fromkeys(a for link in links for a in link.get('applications', []) or [])
         live = [a for a in behind if a in elements and elements[a]['props'].get('lifecycle') != 'retired']
         if brick.get('status') == 'invest' and live and all(elements[a]['props'].get('time') in ('tolerate', 'eliminate') for a in live):
             finding('alignment', 'high', brick['ref'], 'Product invests, portfolio does not',
-                    f'The product view marks {brick["name"]} invest; every application behind it is rated tolerate or eliminate.')
+                    f'The productscape marks {brick["name"]} invest; every application behind it is rated tolerate or eliminate.')
         retiring = [a for a in live if elements[a]['props'].get('time') == 'eliminate']
         if retiring:
             finding('alignment', 'medium', brick['ref'], 'Brick runs partly on systems being eliminated',
