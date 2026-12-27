@@ -55,6 +55,7 @@
         <button data-tab="crosswalk">Crosswalk</button>
         <button data-tab="outcomes">Outcomes</button>
         <button data-tab="products">Products</button>
+        <button data-tab="teams" id="tab_teams">Teams</button>
         <button data-tab="data">Data</button>
         <button data-tab="customers">Customers</button>
         <button data-tab="between" id="tab_between">Between views</button>
@@ -81,6 +82,10 @@
     <section class="panel" id="panel_products" hidden>
         <p class="lead">Each product with the unit that owns it in a portfolio view and the applications it runs on: those behind its bricks, and those it uses directly because no brick covers them. The applications shared by the fewest products come first. The even share splits each application's cost equally between the products that run on it. It is a convention, not measured use.</p>
         <div id="products"></div>
+    </section>
+    <section class="panel" id="panel_teams" hidden>
+        <p class="lead">Who decides about what. A team owns products and bricks in the product view and belongs to a unit in the portfolio view. The last column counts the applications behind its bricks by the unit that owns them: what a team cannot change alone.</p>
+        <div id="teams"></div>
     </section>
     <section class="panel" id="panel_data" hidden>
         <p class="lead">Data assets are named by product teams for what a brick needs; data entities are the enterprise's conceptual data model. The link says which entities a data asset is a view of.</p>
@@ -219,6 +224,7 @@ ${script}
         box.classList.toggle('focus', !!hit);
         box.querySelectorAll('.item').forEach(el => { el.classList.toggle('hit', !!hit && hit.has(el.dataset.node)); el.classList.toggle('sel', el.dataset.node === selected); });
     }
+    const dates = item => [item.availableFrom && 'Available from ' + A.esc(item.availableFrom), item.availableUntil && 'Available until ' + A.esc(item.availableUntil)].filter(Boolean).join(' · ');
     function detail() {
         if (!selected) {
             A.setText('detail', `<span class="badge">How to read</span><h3>Follow a chain</h3><p class="small muted">Pick a product to see the bricks it is built from and the portfolio behind them, ` +
@@ -238,10 +244,8 @@ ${script}
                 (item.status ? A.pill('status', item.status) : '') + `<p class="small muted">${A.esc(item.description || item.group || '')}</p>` +
                 `<p class="small"><a class="chip product" href="${A.esc(A.url(selected))}">Open in ${A.esc(view.title)}</a></p>`;
             if (kind === 'brick') linksOfBrick(selected).forEach(l => head += `<div class="note">${A.pill('confidence', l.confidence || 'high')} ${A.esc(l.note || 'Authored link.')}</div>`);
-            if (kind === 'product') {
-                const pl = L.productLinks.find(l => l.product === selected);
-                if (pl && pl.owner) head += `<h4>Owner</h4>${A.chip(pl.owner)}`;
-            }
+            if (item.team || item.owners.length) head += `<h4>Owner</h4>${[item.team, ...item.owners].filter(Boolean).map(x => A.chip(x)).join(' ')}`;
+            if (dates(item)) head += `<p class="small">${dates(item)}</p>`;
         } else {
             const e = A.P[selected];
             head = `<span class="badge">${A.esc(A.typeName(selected))} · ${A.esc(view.title)}</span><h3>${A.esc(e.name)}</h3>` +
@@ -285,11 +289,24 @@ ${script}
         return first.map(app).join(' ') + (rest.length ? `<details><summary class="small muted">${rest.length} more</summary>${rest.map(app).join(' ')}</details>` : '') || '<span class="muted small">unlinked</span>';
     };
     A.setText('products', table(['Product', 'Owner (portfolio view)', 'Runs on', 'Bricks', 'Used by it alone / month', 'Even share / month'], D.products.map(p => {
-        const l = L.productLinks.find(x => x.product === p.ref) || {};
-        return `<tr><td>${A.chip(p.ref)}<div class="small muted">${A.esc(p.group)}</div></td><td>${l.owner ? A.chip(l.owner) : '<span class="muted small">unlinked</span>'}</td>` +
+        return `<tr><td>${A.chip(p.ref)}<div class="small muted">${A.esc(p.group)}</div>${dates(p) ? `<div class="small">${dates(p)}</div>` : ''}</td><td>${p.owners.length ? p.owners.map(o => A.chip(o)).join(' ') : '<span class="muted small">unlinked</span>'}</td>` +
             `<td>${runsOn(p)}</td>` +
             `<td class="num">${p.bricks.length}</td><td class="num">${A.compact(p.runCost.dedicated)}</td><td class="num">${A.compact(p.runCost.share)}</td></tr>`;
     })));
+    // ---------- teams ----------
+    const appsOfTeam = t => [...new Set(D.bricks.filter(b => b.team === t.ref).flatMap(b => L.brickLinks.filter(l => l.brick === b.ref).flatMap(l => l.applications || [])))];
+    const chips = list => list.map(x => A.chip(x.ref)).join(' ') || '<span class="muted small">none</span>';
+    const unowned = [...D.products, ...D.bricks].filter(x => !x.team && D.teams.some(t => t.view === x.view));
+    A.setText('teams', table(['Team (product view)', 'Unit (portfolio view)', 'Products', 'Bricks', 'Applications behind its bricks, by owner'], D.teams.map(t => {
+        const units = (L.teamLinks.find(l => l.team === t.ref) || {}).units || [], owners = {};
+        appsOfTeam(t).forEach(a => { const o = A.P[a].props.ownerId || ''; owners[o] = (owners[o] || 0) + 1; });
+        const byOwner = Object.entries(owners).sort((a, b) => units.includes(b[0]) - units.includes(a[0]) || b[1] - a[1]);
+        return `<tr><td>${A.chip(t.ref)}<div class="small muted">${A.esc(t.description)}</div></td><td>${units.map(u => A.chip(u)).join(' ') || '<span class="muted small">unlinked</span>'}</td>` +
+            `<td>${chips(D.products.filter(p => p.team === t.ref))}</td><td>${chips(D.bricks.filter(b => b.team === t.ref))}</td>` +
+            `<td>${byOwner.map(([o, n]) => `<div class="small">${o ? A.chip(o) : 'no owner'} <b>${n}</b>${units.includes(o) ? '<span class="muted"> · own unit</span>' : ''}</div>`).join('') || '<span class="muted small">none</span>'}</td></tr>`;
+    })) + (unowned.length ? `<div class="section-title">Without a team (${unowned.length})</div>${chips(unowned)}` : ''));
+    document.getElementById('tab_teams').hidden = !D.teams.length;
+
     // ---------- outcomes ----------
     const above = ref => { const names = []; for (let k = (A.item(ref) || {}).parent; k && A.item(k); k = A.item(k).parent) names.push(A.item(k).name); return names; };
     const objectiveCell = ref => { const p = A.P[ref].props; return `${A.chip(ref)}<div class="small">${A.esc(p.measure || '')}</div><div class="small muted">${A.esc([p.baseline, p.target].filter(Boolean).join(' → '))}${p.dueDate ? ` by ${A.esc(p.dueDate)}` : ''}</div>`; };
@@ -357,7 +374,7 @@ ${script}
         gapCard('Objectives no customer notices', 'Not linked to any customer KPI. Fine for compliance, cost or simplification; a question for everything else.', A.ofType('objective').filter(o => !aimed.has(o.ref)), o => A.chip(o.ref)),
     ].join(''));
 
-    if (!both) ['crosswalk', 'outcomes', 'products', 'data', 'customers', 'gaps'].forEach(tab => { document.querySelector(`[data-tab="${tab}"]`).remove(); document.getElementById('panel_' + tab).hidden = true; });
+    if (!both) ['crosswalk', 'outcomes', 'products', 'teams', 'data', 'customers', 'gaps'].forEach(tab => { document.querySelector(`[data-tab="${tab}"]`).remove(); document.getElementById('panel_' + tab).hidden = true; });
     A.tabs('tabs', both ? 'crosswalk' : 'between');
     drawColumns();
     detail();

@@ -196,6 +196,36 @@ class CliTest(unittest.TestCase):
         write(self.source / 'links.json', {'outcomeLinks': [{'kpi': kpi, 'objectives': [objective]}]})
         self.assertIn('unknown reference', self.launch('validate', 'shop').stderr)
 
+    def test_owners_and_dates_of_bricks(self):
+        self.new()
+        domain = self.root / 'products/_config/product-domains/g/web'
+        links = {'brickLinks': [{'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms']}],
+                 'teamLinks': [{'team': 'web-product:team/sales', 'units': ['local:org-it']}]}
+        write(self.source / 'links.json', links)
+        write(domain / 'teams/teams.json', {'teams': [{'id': 'sales', 'name': 'Sales'}]})
+        def brick(**fields):
+            write(domain / 'product-bricks/product-bricks.json', {'rootGroups': [
+                {'name': 'Core', 'bricks': [{'id': 'ordr', 'name': 'Orders', 'ownerId': 'sales', **fields}]}]})
+            return self.built()
+        early, stranded = 'Available before anything is there to run it', 'Nothing left to run on'
+        for application, fields, expected in (
+                ({'introducedIn': 'pl-2027'}, {'availableFrom': '2027-Q2'}, [early]),
+                ({'introducedIn': 'pl-2027'}, {'availableFrom': '2027-Q4'}, []),
+                ({'introducedIn': 'pl-2027'}, {'availableFrom': '2027'}, []),
+                ({'introducedIn': 'pl-2027'}, {}, []),
+                ({'retiredIn': 'pl-2027'}, {}, [stranded]),
+                ({'retiredIn': 'pl-2027'}, {'availableUntil': '2028'}, [stranded]),
+                ({'retiredIn': 'pl-2028'}, {'availableUntil': '2027-06'}, [])):
+            with self.subTest(application=application, fields=fields):
+                self.date('local', **application)
+                data = brick(**fields)
+                self.assertEqual([f['title'] for f in data['reconciliation']['findings'] if f['kind'] == 'timing'], expected)
+        self.assertEqual(data['bricks'][0]['owners'], ['local:org-it'])
+        write(domain / 'product-deployments/products.json', {'portfolio': {'products': [{'id': 'shop', 'ownerId': 'sales'}]}})
+        self.assertEqual(self.built()['products'][0]['owners'], ['local:org-it'])
+        write(self.source / 'links.json', {**links, 'productLinks': [{'product': 'web-product:product/shop', 'owner': 'local:org-it'}]})
+        self.assertIn('already follows from its team', self.launch('validate', 'shop').stdout)
+
     def view_links(self, *links, **others):
         write(self.source / 'links.json', {'viewLinks': [dict(zip(('type', 'from', 'to'), link)) for link in links], **others})
 

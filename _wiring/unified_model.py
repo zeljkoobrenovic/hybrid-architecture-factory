@@ -22,7 +22,7 @@ import re
 
 CONFIDENCE = ('high', 'medium', 'low')
 VIEW_TYPES = ('product', 'portfolio')
-PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers'}
+PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers', 'team': 'teams'}
 DEFAULT_RULES = {
     'activeCommits90d': 25,        # commits in 90 days that count as active development
     'lowLicenceUtilisation': 0.7,  # active users / seats below this is flagged
@@ -65,6 +65,12 @@ def walk_kpis(customer):
             yield from walk({**tree['top'], 'children': (tree['top'].get('children') or []) + (tree.get('branches') or [])}, pyramid, None)
 
 
+def period_end(value):
+    """Last month of a YYYY, YYYY-Qn or YYYY-MM period; '' for none."""
+    year, _, part = str(value or '').partition('-')
+    return f'{year}-{int(part[1:]) * 3:02d}' if part.startswith('Q') else f'{year}-{part or "12"}' if year else ''
+
+
 def walk_channels(channels):
     for channel in channels or []:
         yield channel
@@ -93,16 +99,24 @@ def load_product_view(project_dir, domain, view_id):
     bricks = load('product-bricks/product-bricks.json', {})
     customers = load('customers/customers.json', [])
     assets = load('data/data-assets.json', {})
+    teams = load('teams/teams.json', {}).get('teams', []) or []
+
+    def ownership(item):
+        return {'team': item.get('ownerId') and ref('team', item['ownerId']),
+                'availableFrom': item.get('availableFrom', ''), 'availableUntil': item.get('availableUntil', '')}
+
     return {
         'name': start.get('name') or domain_dir.name,
         'description': start.get('description', ''),
         'products': [{'ref': ref('product', p['id']), 'view': view_id, 'id': p['id'], 'name': p.get('name', p['id']), 'group': p.get('type', ''),
                       'description': p.get('description', ''), 'page': f'product-deployments/landing_pages/{p["id"]}.html',
-                      'bricks': [ref('brick', b) for b in sorted(product_bricks.get(p['id'], ()))]}
+                      'bricks': [ref('brick', b) for b in sorted(product_bricks.get(p['id'], ()))], **ownership(p)}
                      for p in products if p.get('id')],
         'bricks': [{'ref': ref('brick', b['id']), 'view': view_id, 'id': b['id'], 'name': b.get('name', b['id']), 'group': ' / '.join(path), 'status': b.get('status', ''),
-                    'description': b.get('description', ''), 'page': f'product-bricks/landing_pages/{b["id"]}.html'}
+                    'description': b.get('description', ''), 'page': f'product-bricks/landing_pages/{b["id"]}.html', **ownership(b)}
                    for b, path in walk_bricks((bricks or {}).get('rootGroups', [])) if b.get('id')],
+        'teams': [{'ref': ref('team', t['id']), 'view': view_id, 'id': t['id'], 'name': t.get('name', t['id']), 'group': '',
+                   'description': t.get('description', ''), 'page': 'product-deployments/index.html'} for t in teams if t.get('id')],
         'customers': [{'ref': ref('customer', c['id']), 'view': view_id, 'id': c['id'], 'name': c.get('name', c['id']), 'group': g.get('group', ''),
                        'products': [ref('product', p['id']) for p in products if p.get('id')
                                     and c['id'] in [x.get('id') for x in p.get('primaryCustomers', []) or []]],
@@ -165,6 +179,7 @@ LINK_SHAPES = {
     'productLinks': ('product', 'product', {'applications': 'application'}),
     'dataLinks': ('dataAsset', 'data', {'dataEntities': 'data-entity'}),
     'customerLinks': ('customer', 'customer', {'stakeholders': 'stakeholder'}),
+    'teamLinks': ('team', 'team', {'units': 'organization-unit'}),
     'outcomeLinks': ('kpi', 'kpi', {'objectives': 'objective'}),
 }
 
@@ -327,6 +342,7 @@ class UnifiedArchitecture:
             self.derive_capabilities()
         self.load_view_links(links.get('viewLinks', []) or [])
         if not self.errors:
+            self.derive_owners()
             self.derive_product_applications()
             self.derive_outcome_work()
         self.rules.update(links.get('rules') or {})
@@ -371,6 +387,15 @@ class UnifiedArchitecture:
             resolved.append({**link, 'capabilities': [*named, *(c for c in derived if view(c) not in {view(n) for n in named})],
                              **({'claimed': claimed} if claimed else {})})
         self.links['brickLinks'] = resolved
+
+    def derive_owners(self):
+        """The organization units that own a product or brick: those of its team, or for a product without one, of its link."""
+        units = {link['team']: link.get('units') or [] for link in self.links['teamLinks']}
+        named = {link['product']: link['owner'] for link in self.links['productLinks'] if link.get('owner')}
+        for item in self.items['products'] + self.items['bricks']:
+            item['owners'] = units.get(item['team']) or ([named[item['ref']]] if item['ref'] in named else [])
+            if units.get(item['team']) and item['ref'] in named:
+                self.warn('links.json productLinks', f'the owner of {item["ref"]} already follows from its team; remove it')
 
     def derive_product_applications(self):
         """A product runs on the applications behind its bricks, plus those its link names because no brick covers them.
@@ -535,6 +560,54 @@ STANCE = {
 }
 
 
+def reconcile_dates(architecture, items, finding):
+    """A brick needs an application to run on from the first day it is available to the last."""
+    ALWAYS, NEVER, OPEN = '0000-00', '9999-99', '9999-12'
+
+    def life(application):
+        props = items[application]['props']
+        date = lambda field: ((items.get(props.get(field)) or {}).get('props', {}).get('date') or '')[:7]
+        if props.get('lifecycle') == 'retired':
+            return NEVER, ALWAYS
+        return date('introducedIn') or ALWAYS, date('retiredIn') or NEVER
+
+    behind = {}
+    for link in architecture.links['brickLinks']:
+        for ref in architecture.same.get(link['brick'], [link['brick']]):
+            behind.setdefault(ref, {}).update(dict.fromkeys(link.get('applications') or []))
+    listed = lambda applications, side: ', '.join(f'{items[a]["name"]} ({life(a)[side]})' for a in applications)
+    late = set()
+
+    def early(item, bricks):
+        """The bricks with nothing to run on yet when the item becomes available."""
+        begins = period_end(item['availableFrom'])
+        return [b for b in bricks if begins and behind.get(b) and min(life(a)[0] for a in behind[b]) > begins
+                and min(life(a)[0] for a in behind[b]) != NEVER]
+
+    for brick in architecture.items['bricks']:
+        ref, applications = brick['ref'], list(behind.get(brick['ref'], ()))
+        if not applications:
+            continue
+        if early(brick, [ref]):
+            late.add(ref)
+            finding('timing', 'high', ref, 'Available before anything is there to run it',
+                    f'{brick["name"]} should be available from {brick["availableFrom"]}, but every application behind it arrives later: '
+                    f'{listed(applications, 0)}.', related=applications)
+        last = max(life(a)[1] for a in applications)
+        ends = period_end(brick['availableUntil']) or OPEN
+        if ALWAYS < last < ends:
+            finding('timing', 'high' if brick.get('status') == 'invest' else 'medium', ref, 'Nothing left to run on',
+                    f'Every application behind {brick["name"]} retires: {listed(applications, 1)}. The brick '
+                    f'{"stays until " + brick["availableUntil"] if brick["availableUntil"] else "has no end date"}, '
+                    'so either a link to the replacement is missing or the plan is.', related=applications)
+    for product in architecture.items['products']:
+        waiting = [b for b in early(product, product['bricks']) if b not in late]
+        if waiting:
+            finding('timing', 'high', product['ref'], 'Available before anything is there to run it',
+                    f'{product["name"]} should be available from {product["availableFrom"]}, but these bricks have no application yet: '
+                    + '; '.join(f'{items[b]["name"]} waits for {listed(behind[b], 0)}' for b in waiting) + '.', related=waiting)
+
+
 def reconcile_view_links(architecture, items, finding):
     """Claims of two views about the same thing, or about something one takes from the other. No evidence needed."""
     views = {v['id']: v['title'] for v in architecture.views}
@@ -550,7 +623,9 @@ def reconcile_view_links(architecture, items, finding):
         return ('leaving' if value in leaving else 'growing' if value in growing else 'keeping' if value else None), value
 
     def month(ref, field):
-        """The month of the plateau in which an application arrives (introducedIn) or leaves (retiredIn), or ''."""
+        """The month an item arrives (introducedIn) or leaves (retiredIn), or ''. In a portfolio view that is the month of a plateau."""
+        if 'props' not in items[ref]:
+            return period_end(items[ref].get('availableFrom' if field == 'introducedIn' else 'availableUntil'))
         plateau = items.get(items[ref].get('props', {}).get(field))
         return ((plateau or {}).get('props', {}).get('date') or '')[:7]
 
@@ -721,6 +796,7 @@ def reconcile(architecture):
 
     items = {**elements, **{item['ref']: item for key in PRODUCT_KINDS.values() for item in architecture.items[key]}}
     reconcile_view_links(architecture, items, finding)
+    reconcile_dates(architecture, items, finding)
 
     # Product views against portfolio views; no evidence needed.
     for brick in architecture.items['bricks']:

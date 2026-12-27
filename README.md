@@ -73,7 +73,7 @@ the check during toolkit development.
 ```text
 _config/unified-architectures/<id>/
   architecture.json  name, title, description, disclaimer and the views
-  links.json         brickLinks, productLinks, dataLinks, customerLinks, outcomeLinks, viewLinks, rules
+  links.json         brickLinks, productLinks, dataLinks, customerLinks, teamLinks, outcomeLinks, viewLinks, rules
   evidence/*.json    evidence files
 ```
 
@@ -100,7 +100,7 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 
 **References** always name their view, because IDs are unique only within one view:
 
-- `<view>:<product|brick|data|customer>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
+- `<view>:<product|brick|data|customer|team>/<id>` for an item of a product view, such as `bux-product:brick/ordr`;
 - `<view>:kpi/<customer-id>/<kpi-id>` for a KPI of a customer, such as `bux-product:kpi/cash/cash-c-09`;
 - `<view>:<element-id>` for an element of a portfolio view, such as `bux-portfolio:app-oms`.
 
@@ -109,9 +109,10 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 | List | From | To |
 | --- | --- | --- |
 | `brickLinks` | `brick` | `applications`, and `capabilities` only as an exception (see below) |
-| `productLinks` | `product` | `owner` (organization unit), and `applications` only for those no brick covers |
+| `productLinks` | `product` | `applications` only for those no brick covers, and `owner` (organization unit) only without a team |
 | `dataLinks` | `dataAsset` | `dataEntities` |
 | `customerLinks` | `customer` | `stakeholders` |
+| `teamLinks` | `team` | `units` (organization units) |
 | `outcomeLinks` | `kpi` | `objectives` |
 
 ```json
@@ -137,6 +138,11 @@ covers, such as an app or a portal; `validate` warns about the others. The Links
 applications that the fewest products share first. For cost it shows two figures per product: the cost of
 applications it uses alone, and an even share, which splits each application equally between the products
 that run on it. The even shares add up to the cost of all applications behind products; they are a convention, not measured use.
+
+**Owners and dates.** A productscape can name the team that owns a product or brick, and when it is
+available (`availableFrom`, `availableUntil`). Link each team to its organization unit once; the owners of
+products and bricks follow. The dates are checked against the plateaus in which the applications behind a
+brick arrive and retire.
 
 **Outcome links** join a customer's KPI to the objectives that should improve it. That is all you
 author: the work packages behind an objective, the applications they change and whether the customer's
@@ -198,7 +204,7 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Views rate the same item differently | One view marks a `same-as` item as leaving (migrate, eliminate, containment, retired, sunset, divest) and another does not |
 | Depends on something being retired | An item `uses` something its own view rates as leaving |
 | Migration does not add up | The target of `migrates-to` is itself leaving, or the item that migrates is still rated invest or tolerate |
-| Dates do not fit | An application outlives something it `uses`, uses something that arrives later, or retires before the target of its `migrates-to` arrives. Dates come from the plateaus in `introducedIn` and `retiredIn`, so they are only as precise as the plateaus |
+| Dates do not fit | An application outlives something it `uses`, uses something that arrives later, or retires before the target of its `migrates-to` arrives. A product or brick is available before any application behind it arrives, or outlives all of them. Dates of applications come from the plateaus in `introducedIn` and `retiredIn`, so they are only as precise as the plateaus |
 | Cost may be counted twice | Separate cost records point at the two sides of a `same-as` link, such as a platform and its recharge |
 | Capability without support | A link names a capability that none of its applications supports in the portfolio view |
 | Customer outcomes at risk | Every work package behind an objective ends after its due date, or the work changes no application that the customer's products run on |
