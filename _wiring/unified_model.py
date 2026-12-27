@@ -21,7 +21,6 @@ from pathlib import Path
 import re
 
 CONFIDENCE = ('high', 'medium', 'low')
-MANAGEMENT_MODES = ('product', 'portfolio', 'saas')
 VIEW_TYPES = ('product', 'portfolio')
 PRODUCT_KINDS = {'product': 'products', 'brick': 'bricks', 'data': 'dataAssets', 'customer': 'customers'}
 DEFAULT_RULES = {
@@ -284,7 +283,7 @@ class UnifiedArchitecture:
                 if name != 'brickLinks' and item.get(source) in seen:
                     self.error(where, f'{item.get(source)!r} already has a link; add the references there')
                 seen.add(item.get(source))
-                allowed = {source, 'confidence', 'note', *targets, *(('owner', 'managementMode') if name == 'productLinks' else ())}
+                allowed = {source, 'confidence', 'note', *targets, *(('owner',) if name == 'productLinks' else ())}
                 for field in sorted(set(item) - allowed):
                     self.error(where, f'unknown field {field!r}')
                 for field, kind in targets.items():
@@ -296,11 +295,10 @@ class UnifiedArchitecture:
                         self.check_ref(value, kind, f'{where}.{field}[{j}]')
                 if item.get('confidence', 'high') not in CONFIDENCE:
                     self.error(where, f'confidence must be one of {CONFIDENCE}')
-                if name == 'productLinks':
-                    if item.get('owner'):
-                        self.check_ref(item['owner'], 'organization-unit', f'{where}.owner')
-                    if item.get('managementMode', 'product') not in MANAGEMENT_MODES:
-                        self.error(where, f'managementMode must be one of {MANAGEMENT_MODES}')
+                if name == 'productLinks' and item.get('owner'):
+                    self.check_ref(item['owner'], 'organization-unit', f'{where}.owner')
+        if not self.errors:
+            self.derive_capabilities()
         self.load_view_links(links.get('viewLinks', []) or [])
         self.rules.update(links.get('rules') or {})
         # One warning per product view, so an architecture with many views stays readable.
@@ -313,6 +311,37 @@ class UnifiedArchitecture:
                 if missing and not view['partialLinks']:
                     self.warn('links.json', f'{view["id"]}: {len(missing)} of {len(bricks)} bricks have no link to a portfolio view: '
                                             + ', '.join(missing))
+
+    def supported(self, application):
+        """The capabilities an application supports according to its own portfolio view."""
+        return self.elements[application]['props'].get('capabilityIds') or []
+
+    def supports(self, application, capability):
+        """Whether an application supports a capability, or a part of it."""
+        for ref in self.supported(application):
+            while ref:
+                if ref == capability:
+                    return True
+                ref = (self.elements.get(ref) or {}).get('parent')
+        return False
+
+    def derive_capabilities(self):
+        """A brick delivers what its applications support. Capabilities named in the link replace the derived ones of
+        their portfolio view: to narrow them, or to claim one that the portfolio view does not know about."""
+        view = lambda ref: ref.split(':')[0]
+        resolved = []
+        for i, link in enumerate(self.links['brickLinks']):
+            applications, named = link.get('applications') or [], link.get('capabilities') or []
+            derived = list(dict.fromkeys(c for a in applications for c in self.supported(a)))
+            for name in sorted({view(c) for c in named}):
+                if {c for c in named if view(c) == name} == {c for c in derived if view(c) == name}:
+                    self.warn(f'links.json brickLinks[{i}]', f'the {name} capabilities of {link["brick"]} already follow from '
+                                                             'its applications; remove them')
+            claimed = [c for c in named if any(view(a) == view(c) for a in applications)
+                       and not any(self.supports(a, c) for a in applications)]
+            resolved.append({**link, 'capabilities': [*named, *(c for c in derived if view(c) not in {view(n) for n in named})],
+                             **({'claimed': claimed} if claimed else {})})
+        self.links['brickLinks'] = resolved
 
     def load_view_links(self, view_links):
         """Links between two product views or two portfolio views."""
@@ -619,6 +648,11 @@ def reconcile(architecture):
                     f'{brick["name"]} depends on {", ".join(name(a) for a in retiring)}; '
                     'the product roadmap has to absorb the migration.')
         for link in links:
+            if link.get('claimed'):
+                finding('capability', 'low', brick['ref'], 'Capability not supported by the applications behind the brick',
+                        f'The link says {brick["name"]} delivers {", ".join(name(c) for c in link["claimed"])}, '
+                        f'but the portfolio view does not say so for {", ".join(name(a) for a in link["applications"])}. '
+                        'Correct the portfolio view, or link the application that does support it.', related=link['claimed'])
             if link.get('confidence') == 'low':
                 finding('mapping', 'low', brick['ref'], 'Low-confidence link',
                         link.get('note') or 'The link between this brick and the portfolio needs review.')

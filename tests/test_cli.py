@@ -106,7 +106,8 @@ class CliTest(unittest.TestCase):
         for link, message in (({'brick': 'brick/ordr'}, 'must start with a view id'),
                               ({'brick': 'store:brick/none'}, 'unknown reference'),
                               ({'brick': 'store:brick/ordr', 'applications': ['local:org-it']}, 'expected application'),
-                              ({'brick': 'store:brick/ordr', 'applicationIds': []}, "unknown field 'applicationIds'")):
+                              ({'brick': 'store:brick/ordr', 'applicationIds': []}, "unknown field 'applicationIds'"),
+                              ({'brick': 'store:brick/ordr', 'claimed': []}, "unknown field 'claimed'")):
             with self.subTest(message):
                 self.link(link)
                 self.assertIn(message, self.launch('validate', 'shop').stderr)
@@ -114,6 +115,28 @@ class CliTest(unittest.TestCase):
         config['views'][1] = dict(config['views'][0], id='again')
         write(self.source / 'architecture.json', config)
         self.assertIn('already used by another view', self.launch('validate', 'shop').stderr)
+
+    def test_capabilities_follow_from_applications(self):
+        self.new()
+        path = self.root / 'ea/docs/g/local/repository.js'
+        repository = json.loads(path.read_text().split(' = ', 1)[1].rstrip(';\n'))
+        repository['metamodel']['elementTypes'].append({'id': 'capability', 'name': 'Capability'})
+        repository['elements'][1]['props']['capabilityIds'] = ['cap-order', 'cap-pay']
+        repository['elements'] += [{'id': i, 'type': 'capability', 'name': i, 'parent': parent, 'props': {}} for i, parent in (
+            ('cap-sales', None), ('cap-order', 'cap-sales'), ('cap-pay', None), ('cap-ship', None))]
+        write(path, 'window.EA_REPOSITORY = ' + json.dumps(repository) + ';\n')
+        both = ['local:cap-order', 'local:cap-pay']
+        for named, expected, reported in ((None, both, False), (['local:cap-pay'], ['local:cap-pay'], False),
+                                          (['local:cap-sales'], ['local:cap-sales'], False),
+                                          (['local:cap-ship'], ['local:cap-ship'], True)):
+            with self.subTest(named=named):
+                self.link({'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms', 'group:app-oms'],
+                           **({'capabilities': named} if named else {})})
+                data = self.built()
+                self.assertEqual(data['links']['brickLinks'][0]['capabilities'], expected)
+                self.assertEqual(bool(self.findings(data, 'capability')), reported)
+        self.link({'brick': 'web-product:brick/ordr', 'applications': ['local:app-oms'], 'capabilities': both[::-1]})
+        self.assertIn('already follow from its applications', self.launch('validate', 'shop').stdout)
 
     def view_links(self, *links, **others):
         write(self.source / 'links.json', {'viewLinks': [dict(zip(('type', 'from', 'to'), link)) for link in links], **others})

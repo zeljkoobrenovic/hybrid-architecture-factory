@@ -91,7 +91,7 @@ ${script}
     const KIND = {lifecycle: 'Retiring yet actively developed', cost: 'Cost rising on retiring systems', health: 'Unhealthy applications',
         standards: 'Development on containment standards', hosting: 'Hosting differs from the model', ownership: 'Built by another unit',
         alignment: 'Product and portfolio views disagree', licence: 'Low licence utilisation', footprint: 'No observed footprint', mapping: 'Links to review',
-        rating: 'Views rate the same item differently', dependency: 'Depends on something being retired', migration: 'Migration does not add up', timing: 'Dates do not fit', 'double-cost': 'Cost may be counted twice'};
+        rating: 'Views rate the same item differently', dependency: 'Depends on something being retired', migration: 'Migration does not add up', timing: 'Dates do not fit', 'double-cost': 'Cost may be counted twice', capability: 'Capability without support'};
     const SEV = {high: '#dc2626', medium: '#d97706', low: '#94a3b8'};
     const unique = list => [...new Set(list)];
     const appsBehind = brick => unique(D.links.brickLinks.filter(l => l.brick === brick).flatMap(l => l.applications || []));

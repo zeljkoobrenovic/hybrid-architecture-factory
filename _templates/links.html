@@ -60,7 +60,7 @@
         <button data-tab="gaps">One view only</button>
     </div>
     <section class="panel" id="panel_crosswalk">
-        <p class="lead">Each line is an authored link. A product is assembled from bricks (product view); a brick delivers capabilities and runs on applications (portfolio view). Click any item to follow its chain across both views; click it again to clear.</p>
+        <p class="lead">A product is assembled from bricks (product view), and a brick runs on applications (portfolio view). It delivers the capabilities those applications support, unless its link names them. Click any item to follow its chain across both views; click it again to clear.</p>
         <div class="toolbar">
             <input type="search" id="q" placeholder="Find an item...">
             <span id="viewFilter"></span>
@@ -73,7 +73,7 @@
         </div>
     </section>
     <section class="panel" id="panel_products" hidden>
-        <p class="lead">Each product as the product view sees it, with the unit that owns it in a portfolio view, how it is managed, and the applications it runs on.</p>
+        <p class="lead">Each product as the product view sees it, with the unit that owns it in a portfolio view, and the applications it runs on.</p>
         <div id="products"></div>
     </section>
     <section class="panel" id="panel_data" hidden>
@@ -133,7 +133,7 @@ ${script}
         else if (kind === 'brick') addBrick(ref, true);
         else {
             const [own, other] = kind === 'capability' ? ['capabilities', 'applications'] : ['applications', 'capabilities'];
-            L.brickLinks.filter(l => (l[own] || []).includes(ref)).forEach(l => { hit.add(l.brick); add(productsOf(l.brick)); add(l[other]); });
+            L.brickLinks.filter(l => (l[own] || []).includes(ref)).forEach(l => { hit.add(l.brick); add(productsOf(l.brick)); add((l[other] || []).filter(x => kind === 'capability' ? A.supports(x, ref) : A.supports(ref, x))); });
         }
         return hit;
     }
@@ -203,7 +203,7 @@ ${script}
             const b = l.brick, dashed = l.confidence === 'low';
             (l.capabilities || []).forEach(c => {
                 if (on(b, c)) s += curve(b, c, '#7c3aed', hit ? .75 : .3, dashed);
-                (l.applications || []).forEach(a => { if (A.viewOf(a) === A.viewOf(c) && on(c, a) && (!hit || hit.has(b))) s += curve(c, a, '#1d4ed8', hit ? .6 : .14, dashed); });
+                (l.applications || []).forEach(a => { if (A.supports(a, c) && on(c, a) && (!hit || hit.has(b))) s += curve(c, a, '#1d4ed8', hit ? .6 : .14, dashed); });
             });
         });
         svg.innerHTML = s;
@@ -231,7 +231,7 @@ ${script}
             if (kind === 'brick') linksOfBrick(selected).forEach(l => head += `<div class="note">${A.pill('confidence', l.confidence || 'high')} ${A.esc(l.note || 'Authored link.')}</div>`);
             if (kind === 'product') {
                 const pl = L.productLinks.find(l => l.product === selected);
-                if (pl) head += `<h4>Owner · managed as</h4>${pl.owner ? A.chip(pl.owner) : ''} <span class="small">${A.esc(pl.managementMode || '')}</span>`;
+                if (pl && pl.owner) head += `<h4>Owner</h4>${A.chip(pl.owner)}`;
             }
         } else {
             const e = A.P[selected];
@@ -271,10 +271,10 @@ ${script}
     // ---------- tables ----------
     const table = (head, rows) => `<table class="data"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
     const cost = ids => A.distinct(ids).reduce((t, id) => t + ((A.observed(id) || {}).monthlyCost || 0), 0);
-    A.setText('products', table(['Product', 'Owner (portfolio view)', 'Managed as', 'Runs on', 'Bricks', 'Run cost / month'], D.products.map(p => {
+    A.setText('products', table(['Product', 'Owner (portfolio view)', 'Runs on', 'Bricks', 'Run cost / month'], D.products.map(p => {
         const l = L.productLinks.find(x => x.product === p.ref) || {};
         return `<tr><td>${A.chip(p.ref)}<div class="small muted">${A.esc(p.group)}</div></td><td>${l.owner ? A.chip(l.owner) : '<span class="muted small">unlinked</span>'}</td>` +
-            `<td>${A.esc(l.managementMode || '')}</td><td>${(l.applications || []).map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')}</td>` +
+            `<td>${(l.applications || []).map(a => A.chip(a) + A.pill('time', A.P[a].props.time)).join(' ')}</td>` +
             `<td class="num">${p.bricks.length}</td><td class="num">${A.compact(cost(l.applications || []))}</td></tr>`;
     })));
     A.setText('data', table(['Data asset (product view)', 'Data entities (portfolio view)', 'Confidence'], D.dataAssets.map(d => {

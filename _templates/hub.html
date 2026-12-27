@@ -131,7 +131,7 @@ ${script}
             (l.capabilities || []).forEach(c => {
                 const cy = y(caps.indexOf(c), caps.length);
                 s += `<path d="M${col[0]} ${by} C ${col[0] + 100} ${by}, ${col[1] - 100} ${cy}, ${col[1]} ${cy}" fill="none" stroke="#7c3aed" stroke-opacity=".28"/>`;
-                (l.applications || []).forEach(a => {
+                (l.applications || []).filter(a => A.supports(a, c)).forEach(a => {
                     const ay = y(apps.indexOf(a), apps.length);
                     s += `<path d="M${col[1]} ${cy} C ${col[1] + 100} ${cy}, ${col[2] - 100} ${ay}, ${col[2]} ${ay}" fill="none" stroke="#1d4ed8" stroke-opacity=".16"/>`;
                 });

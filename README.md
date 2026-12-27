@@ -21,7 +21,7 @@ portfolio views, or only one type.
 | --- | --- | --- |
 | **Product views** | customers, products and the product bricks they are built from | Productscape domains |
 | **Portfolio views** | capabilities, the application portfolio, standards, roadmap and governance | ea-factory architectures |
-| **Links** | how products and bricks map onto capabilities and applications, data assets onto data entities, customers onto stakeholders; and how two views of the same type connect | authored in `links.json` |
+| **Links** | how products and bricks map onto applications, and so onto the capabilities those support, data assets onto data entities, customers onto stakeholders; and how two views of the same type connect | authored in `links.json` |
 | **Evidence** | what is observed (cost, code activity, incidents, licences, head count), and where it contradicts a view | collected outside, stored in `evidence/` |
 
 Add a product view per product domain with its own customers and teams. Add a portfolio view
@@ -107,17 +107,27 @@ deployed with, customers and data assets. A portfolio view is read from the buil
 
 | List | From | To |
 | --- | --- | --- |
-| `brickLinks` | `brick` | `capabilities`, `applications` |
-| `productLinks` | `product` | `applications`, `owner` (organization unit), `managementMode` (`product`, `portfolio` or `saas`) |
+| `brickLinks` | `brick` | `applications`, and `capabilities` only as an exception (see below) |
+| `productLinks` | `product` | `applications`, `owner` (organization unit) |
 | `dataLinks` | `dataAsset` | `dataEntities` |
 | `customerLinks` | `customer` | `stakeholders` |
 
 ```json
 {"brick": "odido-product:brick/bill",
- "capabilities": ["odido-portfolio:cap-invoicing", "odido-portfolio:cap-payments"],
  "applications": ["odido-portfolio:app-billing"], "confidence": "medium",
  "note": "The Tele2 base is billed from Tele2 BSS until Transition 1."}
 ```
+
+**Capabilities are derived.** A portfolio view already says which capabilities each application
+supports, so a brick delivers the capabilities of its applications. Name `capabilities` in a link
+only when that is wrong; they then replace the derived ones of the same portfolio view:
+
+- to narrow them, when the application does more than the brick (an order system supports nine
+  capabilities, the ordering brick delivers one);
+- to claim one that none of the link's applications supports. The Evidence page reports it, because
+  the views disagree: correct the portfolio view, or link the application that does support it.
+
+`validate` warns when the named capabilities are the same as the derived ones.
 
 One link may point into several portfolio views. A brick may have several links, for example
 with a different confidence per portfolio; the other lists take one link per item.
@@ -172,6 +182,7 @@ The Evidence page runs these rules. Thresholds are in `links.json` under `rules`
 | Migration does not add up | The target of `migrates-to` is itself leaving, or the item that migrates is still rated invest or tolerate |
 | Dates do not fit | An application outlives something it `uses`, uses something that arrives later, or retires before the target of its `migrates-to` arrives. Dates come from the plateaus in `introducedIn` and `retiredIn`, so they are only as precise as the plateaus |
 | Cost may be counted twice | Separate cost records point at the two sides of a `same-as` link, such as a platform and its recharge |
+| Capability without support | A link names a capability that none of its applications supports in the portfolio view |
 | Links to review | A link has low confidence |
 
 Records that point at nothing are listed as unmapped.
@@ -185,7 +196,8 @@ Records that point at nothing are listed as unmapped.
 - view links inside one view, between views of different types, or that contradict each other;
 - unknown fields in links, and duplicate evidence IDs.
 
-It gives one warning per product view that lists the bricks with no link. `--strict` treats
+It gives one warning per product view that lists the bricks with no link, and one per link that
+names capabilities it does not need to. `--strict` treats
 warnings as errors.
 
 ## Verify the toolkit
