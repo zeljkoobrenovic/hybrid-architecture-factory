@@ -78,7 +78,7 @@
                 const list = viewsOf(type), color = VIEW[type].color;
                 const links = list.map(v => link(v.id === active, viewUrl(v.id), color, v.title)).join('');
                 const current = list.find(v => v.id === active);
-                return list.length < 2 ? links : `<details class="menu"><summary class="view${current ? ' active' : ''}" style="--c:${color}"><i></i>${esc(current ? current.title : VIEW[type].title)} <b>${list.length}</b></summary><div>${links}</div></details>`;
+                return list.length < 2 ? links : `<details class="menu"><summary class="view${current ? ' active' : ''}" style="--c:${color}"><i></i>${esc(VIEW[type].title)} <b>${list.length}</b></summary><div>${links}</div></details>`;
             };
             setText('nav', `<nav class="ua-nav" aria-label="Views"><a class="brand" href="${ROOT}index.html">${icon('unified')}<span>${esc(D.architecture.name)}</span></a>` +
                 `<a class="view${active === 'home' ? ' active' : ''}" href="${ROOT}index.html">Home</a><span class="sep"></span>` +

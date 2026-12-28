@@ -13,6 +13,7 @@
         --stress: #be123c; --stress-soft: #fff1f2; --stress-line: #fecdd3;
     }
     * { box-sizing: border-box; }
+    html { scrollbar-gutter: stable; } /* the nav stays put between pages that scroll and pages that do not */
     body { margin: 0; background: var(--bg); color: var(--ink); font-family: Ubuntu, Optima, Segoe, 'Segoe UI', Candara, Calibri, Arial, sans-serif; }
     a { color: inherit; text-decoration: none; }
     button, input, select { font: inherit; color: inherit; }
@@ -28,7 +29,7 @@
     .ua-nav a.view { color: var(--muted); padding: 5px 11px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
     .ua-nav a.view i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: inline-block; }
     .ua-nav a.view:hover { background: var(--surface); color: var(--ink); }
-    .ua-nav a.view.active { background: var(--highlight); color: var(--accent-ink); font-weight: 600; }
+    .ua-nav a.view.active { background: var(--highlight); color: var(--accent-ink); }
     .ua-nav .nav-extra { margin-left: auto; font-size: 12.5px; color: var(--muted); }
     .ua-nav .nav-extra a:hover { color: var(--ink); }
     .ua-nav details.menu { position: relative; }
@@ -38,7 +39,7 @@
     .ua-nav summary.view i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
     .ua-nav summary.view b { font-weight: 500; font-size: 12px; }
     .ua-nav summary.view:hover { background: var(--surface); color: var(--ink); }
-    .ua-nav summary.view.active { background: var(--highlight); color: var(--accent-ink); font-weight: 600; }
+    .ua-nav summary.view.active { background: var(--highlight); color: var(--accent-ink); }
     .ua-nav .menu > div { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 240px; max-height: 70vh; overflow: auto; padding: 6px; background: #fff;
         border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-hover); }
     .ua-nav .menu > div a.view { display: flex; }

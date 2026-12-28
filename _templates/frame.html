@@ -9,20 +9,26 @@
         /* Each view is a whole site of its own; this page keeps the shared
            nav on top and shows the site underneath. The hash holds the site page (#start/index.html). */
         html, body { height: 100%; }
+        html { scrollbar-gutter: auto; }
         body { display: flex; flex-direction: column; overflow: hidden; }
-        .frame-head { padding: 0 28px; background: var(--bg); flex: none; }
-        .frame-head .ua-nav { max-width: none; }
+        /* Same column as .page elsewhere, so the nav does not move; the padding stands in for their scrollbar. */
+        .frame-head { background: var(--bg); border-bottom: 1px solid var(--line); flex: none; padding-right: var(--scrollbar, 0px); }
+        .frame-head .page { padding-bottom: 0; }
+        .frame-head .ua-nav { border-bottom-color: transparent; }
         iframe.view-frame { flex: 1 1 auto; width: 100%; border: 0; display: block; background: #fff; }
     </style>
 </head>
 <body>
-<div class="frame-head"><div id="nav"></div></div>
+<div class="frame-head"><div class="page"><div id="nav"></div></div></div>
 <iframe class="view-frame" id="frame" title="View"></iframe>
 <script src="${root}architecture.js"></script>
 ${script}
 <script>
     const VIEW = '${frame_view}';
     const D = A.D, frame = document.getElementById('frame');
+    const probe = document.body.appendChild(Object.assign(document.createElement('div'), {style: 'position:absolute;visibility:hidden;width:99px;overflow-y:scroll'}));
+    document.documentElement.style.setProperty('--scrollbar', probe.offsetWidth - probe.clientWidth + 'px');
+    probe.remove();
     A.nav(VIEW);
     const base = A.siteUrl(VIEW, '');
     const baseAbs = new URL(base, location.href).href;
@@ -32,7 +38,7 @@ ${script}
     let current = null;
 
     function setExtra(href) {
-        A.setText('nav_extra', `<a href="${A.esc(href)}" target="_top" title="Leave the unified architecture and open this page on its own">Open on its own ↗</a>`);
+        A.setText('nav_extra', (A.several(A.views[VIEW].type) ? A.esc(A.views[VIEW].title) + ' · ' : '') + `<a href="${A.esc(href)}" target="_top" title="Leave the unified architecture and open this page on its own">Open on its own ↗</a>`);
     }
     function show(page) {
         page = safe(decodeURIComponent(page || ''));
