@@ -28,7 +28,8 @@
         /* siteUrl points straight into a view's site; viewUrl shows that page under the nav (views/<id>/ frame page). */
         const siteUrl = (view, page) => ROOT + views[view].site + page;
         const viewUrl = (view, page = 'start/index.html') => ROOT + 'views/' + view + '/index.html#' + page;
-        const url = ref => item(ref) ? viewUrl(viewOf(ref).id, item(ref).page) : '';
+        /* Scenarios have no page of their own in a productscape: they open on the Stress test page. */
+        const url = ref => (productIndex[ref] || {}).kind === 'stressor' ? ROOT + 'stress/index.html#' + ref : item(ref) ? viewUrl(viewOf(ref).id, item(ref).page) : '';
 
         /* The view's title is added only when there are several views of that type. */
         function chip(ref, label) {

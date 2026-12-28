@@ -126,8 +126,7 @@ def load_product_view(project_dir, domain, view_id):
                    'description': t.get('description', ''), 'page': 'product-deployments/index.html'} for t in teams if t.get('id')],
         'stressors': [{'ref': ref('stressor', s['id']), 'view': view_id, 'id': s['id'], 'name': s.get('name', s['id']), 'group': s.get('group', ''),
                        'status': s.get('status', ''), 'detection': s.get('detection', ''), 'response': s.get('businessReaction', ''),
-                       'residue': s.get('residue', ''), 'hitBricks': hit(s, 'brick'), 'hitProducts': hit(s, 'product'),
-                       'page': 'residuality/index.html'} for s in stressors if s.get('id')],
+                       'residue': s.get('residue', ''), 'hitBricks': hit(s, 'brick'), 'hitProducts': hit(s, 'product')} for s in stressors if s.get('id')],
         'customers': [{'ref': ref('customer', c['id']), 'view': view_id, 'id': c['id'], 'name': c.get('name', c['id']), 'group': g.get('group', ''),
                        'products': [ref('product', p['id']) for p in products if p.get('id')
                                     and c['id'] in [x.get('id') for x in p.get('primaryCustomers', []) or []]],

@@ -68,7 +68,8 @@ ${script}
     // ---------- scenarios ----------
     A.setText('scenario_note', 'Scenarios come from the productscapes and carry no probability: the question is what survives, not how likely it is.' +
         (portfolio ? ' Everything below the bricks follows from the links.' : ''));
-    let current = S.scenarios.length ? S.scenarios[0].stressor : '';
+    const linked = () => S.scenarios.some(s => s.stressor === decodeURIComponent(location.hash.slice(1))) ? decodeURIComponent(location.hash.slice(1)) : '';
+    let current = linked() || (S.scenarios.length ? S.scenarios[0].stressor : '');
     function drawScenarios() {
         const list = S.scenarios.filter(s => { const x = A.item(s.stressor); return find('sq', [x.name, x.group, A.viewOf(x.ref).title].join(' ')); });
         A.setText('slist', list.map(s => {
@@ -78,7 +79,7 @@ ${script}
         const s = S.scenarios.find(x => x.stressor === current);
         if (!s) return;
         const x = A.item(current), others = A.sameAs(current);
-        A.setText('story', `<h2>${A.esc(x.name)}</h2>${A.chip(current, 'Open the scenario')} ${A.pill('stress', x.status)}${others.length ? ' <span class="small muted">also</span> ' + chips(others) : ''}` +
+        A.setText('story', `<h2>${A.esc(x.name)}</h2>${A.several('product') ? `<span class="badge">${A.esc(A.viewOf(current).title)}</span> ` : ''}${A.pill('stress', x.status)}${others.length ? ' <span class="small muted">also</span> ' + chips(others) : ''}` +
             `<div class="facts">${[['How we notice', x.detection], ['What we do', x.response], ['What to keep in the design', x.residue]].filter(f => f[1]).map(([t, v]) => `<div class="card"><h4>${t}</h4><p>${A.esc(v)}</p></div>`).join('')}</div>` +
             step(HEX.product, 'Customers', s.customers, 'none known') + step(HEX.product, 'Products', s.products, 'none') + step(HEX.product, 'Bricks hit', s.bricks, 'the scenario names no brick') +
             (portfolio ? step(HEX.portfolio, 'Applications behind them', s.applications, 'no link from these bricks') + step(HEX.portfolio, 'Who owns those', s.owners, 'no owner') +
@@ -87,6 +88,7 @@ ${script}
                 (s.nearRisks.length ? `<p>On the same systems, perhaps the same event:</p>${s.nearRisks.map(riskRow).join('')}` : '') + '</div>' : ''));
     }
     document.getElementById('slist').addEventListener('click', event => { const b = event.target.closest('button'); if (b) { current = b.dataset.ref; drawScenarios(); } });
+    window.addEventListener('hashchange', () => { if (linked()) { current = linked(); drawScenarios(); window.scrollTo(0, 0); } });
     document.getElementById('sq').addEventListener('input', drawScenarios);
     drawScenarios();
 

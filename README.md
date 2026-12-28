@@ -147,7 +147,8 @@ brick arrive and retire.
 
 **Stress test.** The Stress test page follows what breaks through the links, both ways:
 
-- *Scenarios* are the stressors of a productscape (`residuality.json`). From the bricks a scenario hits
+- *Scenarios* are the stressors of a productscape (`residuality.json`). The productscape site does not show
+  them; this page is where they appear, and links to a scenario open it here. From the bricks a scenario hits
   follow the products and customers, the applications, their owners and the open work that changes them.
 - *What if it fails?* takes an application, a technology or an outside vendor down and shows which
   bricks stop or lose a part, and which products and customers notice. It includes applications of
