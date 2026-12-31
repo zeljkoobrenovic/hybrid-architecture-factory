@@ -1,6 +1,6 @@
-"""Load one unified architecture: two or more views, the links between them, and evidence.
+"""Load one hybrid architecture: two or more views, the links between them, and evidence.
 
-It lives in _config/unified-architectures/<id>/:
+It lives in _config/hybrid-architectures/<id>/:
 
   architecture.json  name, description and the views
   links.json         authored links between the views
@@ -183,7 +183,7 @@ def load_portfolio_view(site_dir, view_id):
             'elements': elements}
 
 
-# ---------------------------------------------------------------- the unified architecture
+# ---------------------------------------------------------------- the hybrid architecture
 
 # links.json: list name -> (the productscape item it starts from, its kind, the reference fields into portfolio views)
 LINK_SHAPES = {

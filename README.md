@@ -1,6 +1,6 @@
-# Unified architecture factory
+# Hybrid architecture factory
 
-A toolkit for unified architecture: it links customer-centric and
+A toolkit for hybrid architecture: it links customer-centric and
 portfolio-centric views of an organisation and checks them against evidence. It holds
 the page templates, the generator and the project template. Python 3.10+ standard library only.
 
@@ -8,13 +8,13 @@ the page templates, the generator and the project template. Python 3.10+ standar
 | --- | --- | --- |
 | Customer-centric | `productscape-factory` | `productscape-examples` |
 | Portfolio-centric | `ea-factory` | `ea-examples` |
-| Unified | `unified-architecture-factory` | `unified-architecture-examples` |
+| Hybrid | `hybrid-architecture-factory` | `hybrid-architecture-examples` |
 
 The first two work on their own and know nothing about this one.
 
 ## What it shows
 
-A unified architecture has **two or more views, in any mix**: several productscapes, several
+A hybrid architecture has **two or more views, in any mix**: several productscapes, several
 portfolio views, or only one type.
 
 | Part | Centred on | Where it comes from |
@@ -30,21 +30,21 @@ subsidiary, a merger, autonomous regions); not per department, and not for curre
 states, which plateaus already cover.
 
 The views stay independent: each has its own project, toolkit and site, and does not know it is
-part of a unified architecture. The generated site has a home page, a page per view
+part of a hybrid architecture. The generated site has a home page, a page per view
 (`views/<view-id>/`), and the Links and Evidence pages. A view page shows the sibling site in a
 frame under the shared nav, and the hash names the site page, for example
 `views/bux-portfolio/index.html#elements/app-oms.html`. "Open on its own" leaves the frame.
 
-## Create a unified architecture
+## Create a hybrid architecture
 
 Build the views in their own projects first. Then, from this toolkit:
 
 ```sh
-python3 unified.py new my-org --project ../my-unified-architecture \
+python3 unified.py new my-org --project ../my-hybrid-architecture \
   --product shop=../my-landscape:retail/webshop \
   --product stores=../my-landscape:retail/stores \
   --portfolio group=../my-ea:retail/group
-cd ../my-unified-architecture
+cd ../my-hybrid-architecture
 python3 unified.py validate my-org
 python3 unified.py build my-org
 python3 -m http.server 8000 --directory ..
@@ -58,7 +58,7 @@ product bricks still to be linked.
 | Command | Purpose |
 | --- | --- |
 | `new ID --product VIEW ... --portfolio VIEW ...` | Create a scaffold with two or more views; refuses existing IDs |
-| `list` | List the project's unified architectures |
+| `list` | List the project's hybrid architectures |
 | `info` | Show the toolkit, project and toolkit commit |
 | `validate [ID ...] [--strict]` | Check links and evidence; `--strict` treats warnings as errors |
 | `build [ID ...]` | Generate `docs/` |
@@ -71,7 +71,7 @@ the check during toolkit development.
 ## Source files
 
 ```text
-_config/unified-architectures/<id>/
+_config/hybrid-architectures/<id>/
   architecture.json  name, title, description, disclaimer and the views
   links.json         brickLinks, productLinks, dataLinks, customerLinks, teamLinks, stressorLinks, outcomeLinks, viewLinks, rules
   evidence/*.json    evidence files

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${name} unified architecture</title>
+    <title>${name} hybrid architecture</title>
     ${style}
     <style>
         /* Each view is a whole site of its own; this page keeps the shared
@@ -38,7 +38,7 @@ ${script}
     let current = null;
 
     function setExtra(href) {
-        A.setText('nav_extra', (A.several(A.views[VIEW].type) ? A.esc(A.views[VIEW].title) + ' · ' : '') + `<a href="${A.esc(href)}" target="_top" title="Leave the unified architecture and open this page on its own">Open on its own ↗</a>`);
+        A.setText('nav_extra', (A.several(A.views[VIEW].type) ? A.esc(A.views[VIEW].title) + ' · ' : '') + `<a href="${A.esc(href)}" target="_top" title="Leave the hybrid architecture and open this page on its own">Open on its own ↗</a>`);
     }
     function show(page) {
         page = safe(decodeURIComponent(page || ''));

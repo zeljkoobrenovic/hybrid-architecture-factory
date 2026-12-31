@@ -34,7 +34,7 @@ class CliTest(unittest.TestCase):
                                        {'id': 'app-oms', 'type': 'application', 'name': 'OMS',
                                         'props': {'time': time, 'ownerId': 'org-it'}}]}
             write(self.root / f'ea/docs/g/{ea}/repository.js', 'window.EA_REPOSITORY = ' + json.dumps(repository) + ';\n')
-        self.source = self.project / '_config/unified-architectures/shop'
+        self.source = self.project / '_config/hybrid-architectures/shop'
 
     def run_cli(self, script, *arguments, **env):
         clean = {k: v for k, v in os.environ.items() if not k.startswith('UNIFIED_')}
@@ -357,7 +357,7 @@ class CliTest(unittest.TestCase):
     def test_launcher_checks_toolkit_path_and_pin(self):
         self.new()
         self.set_config(revision='0' * 40)
-        self.assertIn('requires unified-architecture-factory commit', self.launch('list').stderr)
+        self.assertIn('requires hybrid-architecture-factory commit', self.launch('list').stderr)
         self.assertEqual(self.launch('list', UNIFIED_ALLOW_UNPINNED='1').returncode, 0)
         self.set_config(toolkit='../missing')
         self.assertIn('toolkit not found', self.launch('list').stderr)

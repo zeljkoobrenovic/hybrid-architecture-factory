@@ -1,8 +1,8 @@
 <script>
-    /* Shared helpers. Reads window.UNIFIED_ARCHITECTURE (architecture.js). ROOT is the path from
+    /* Shared helpers. Reads window.HYBRID_ARCHITECTURE (architecture.js). ROOT is the path from
        this page to the architecture folder. Every ref starts with its view id: "<view>:<rest>". */
     const A = (() => {
-        const D = window.UNIFIED_ARCHITECTURE;
+        const D = window.HYBRID_ARCHITECTURE;
         const ROOT = '${root}';
         const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
         const KEYS = {product: 'products', brick: 'bricks', data: 'dataAssets', customer: 'customers', kpi: 'kpis', team: 'teams', stressor: 'stressors'};
@@ -111,7 +111,7 @@
             open(location.hash.slice(1) || initial, false);
             return open;
         }
-        const footer = () => setText('footer', `<div class="footer">${esc(D.architecture.disclaimer || '')}<br>${D.views.map(v => `${esc(v.title)}: ${esc(v.name)} (${v.type === 'product' ? 'Productscape' : 'ea-factory'})`).join(' · ')}. Built with unified-architecture-factory.</div>`);
+        const footer = () => setText('footer', `<div class="footer">${esc(D.architecture.disclaimer || '')}<br>${D.views.map(v => `${esc(v.title)}: ${esc(v.name)} (${v.type === 'product' ? 'Productscape' : 'ea-factory'})`).join(' · ')}. Built with hybrid-architecture-factory.</div>`);
 
         return {D, ROOT, P, views, viewsOf, viewOf, supports, directProducts, several, esc, ofType, item, productItem, typeName, url, siteUrl, viewUrl, chip, pill, rating, sameAs, distinct, viewLinksOf, money, compact, observed,
             setText, icon, VIEW, nav, hero, tabs, footer};
