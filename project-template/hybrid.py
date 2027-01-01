@@ -11,27 +11,27 @@ PROJECT = Path(__file__).resolve().parent
 
 
 def main():
-    config = json.loads((PROJECT / 'unified.json').read_text(encoding='utf-8'))
-    override = os.environ.get('UNIFIED_HOME')
+    config = json.loads((PROJECT / 'hybrid.json').read_text(encoding='utf-8'))
+    override = os.environ.get('HYBRID_HOME')
     toolkit = Path(override or config.get('toolkit', '../hybrid-architecture-factory')).expanduser()
     if not toolkit.is_absolute():
         toolkit = PROJECT / toolkit
     toolkit = toolkit.resolve()
-    entry = toolkit / 'unified.py'
-    if not entry.is_file() or not (toolkit / '_wiring/unified_model.py').is_file():
+    entry = toolkit / 'hybrid.py'
+    if not entry.is_file() or not (toolkit / '_wiring/hybrid_model.py').is_file():
         raise ValueError(f'hybrid-architecture-factory toolkit not found at {toolkit}. Clone hybrid-architecture-factory beside this repository, '
-                         'or set UNIFIED_HOME to its checkout path.')
+                         'or set HYBRID_HOME to its checkout path.')
     if entry == Path(__file__).resolve():
         raise ValueError('The toolkit path points to this project, not the hybrid-architecture-factory toolkit.')
     expected = config.get('revision')
     # `pin` adopts the checked-out toolkit, so it must run while the pin is stale.
-    if expected and not os.environ.get('UNIFIED_ALLOW_UNPINNED') and sys.argv[1:2] != ['pin']:
+    if expected and not os.environ.get('HYBRID_ALLOW_UNPINNED') and sys.argv[1:2] != ['pin']:
         result = subprocess.run(['git', '-C', str(toolkit), 'rev-parse', 'HEAD'], capture_output=True, text=True)
         if result.returncode or result.stdout.strip() != expected:
             raise ValueError(f'This project requires hybrid-architecture-factory commit {expected}. Run git -C "{toolkit}" checkout {expected}, '
-                             'run python3 unified.py pin to adopt the checked-out toolkit, '
-                             'or set UNIFIED_ALLOW_UNPINNED=1 for toolkit development.')
-    os.environ['UNIFIED_PROJECT'] = str(PROJECT)
+                             'run python3 hybrid.py pin to adopt the checked-out toolkit, '
+                             'or set HYBRID_ALLOW_UNPINNED=1 for toolkit development.')
+    os.environ['HYBRID_PROJECT'] = str(PROJECT)
     runpy.run_path(str(entry), run_name='__main__')
 
 

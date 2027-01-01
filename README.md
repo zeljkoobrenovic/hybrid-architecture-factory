@@ -40,13 +40,13 @@ frame under the shared nav, and the hash names the site page, for example
 Build the views in their own projects first. Then, from this toolkit:
 
 ```sh
-python3 unified.py new my-org --project ../my-hybrid-architecture \
+python3 hybrid.py new my-org --project ../my-hybrid-architecture \
   --product shop=../my-landscape:retail/webshop \
   --product stores=../my-landscape:retail/stores \
   --portfolio group=../my-ea:retail/group
 cd ../my-hybrid-architecture
-python3 unified.py validate my-org
-python3 unified.py build my-org
+python3 hybrid.py validate my-org
+python3 hybrid.py build my-org
 python3 -m http.server 8000 --directory ..
 ```
 
@@ -62,10 +62,10 @@ product bricks still to be linked.
 | `info` | Show the toolkit, project and toolkit commit |
 | `validate [ID ...] [--strict]` | Check links and evidence; `--strict` treats warnings as errors |
 | `build [ID ...]` | Generate `docs/` |
-| `pin` | Record the checked-out toolkit commit in `unified.json` |
+| `pin` | Record the checked-out toolkit commit in `hybrid.json` |
 
-`unified.json` holds the toolkit path and the pinned commit. The launcher refuses a
-different commit. `UNIFIED_HOME` overrides the path, and `UNIFIED_ALLOW_UNPINNED=1` skips
+`hybrid.json` holds the toolkit path and the pinned commit. The launcher refuses a
+different commit. `HYBRID_HOME` overrides the path, and `HYBRID_ALLOW_UNPINNED=1` skips
 the check during toolkit development.
 
 ## Source files

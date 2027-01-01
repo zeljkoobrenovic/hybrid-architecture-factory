@@ -19,7 +19,7 @@ class CliTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.project = self.root / 'unified'
+        self.project = self.root / 'hybrid'
         for shop in ('web', 'store'):
             domain = self.root / 'products/_config/product-domains/g' / shop
             write(domain / 'start/config.json', {'name': shop.title()})
@@ -37,20 +37,20 @@ class CliTest(unittest.TestCase):
         self.source = self.project / '_config/hybrid-architectures/shop'
 
     def run_cli(self, script, *arguments, **env):
-        clean = {k: v for k, v in os.environ.items() if not k.startswith('UNIFIED_')}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith('HYBRID_')}
         return subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True,
                               env=dict(clean, PYTHONDONTWRITEBYTECODE='1', **env))
 
     def new(self, *views):
         views = views or ('--product', '../products:g/web', '--product', 'store=../products:g/store',
                           '--portfolio', 'local=../ea:g/local', '--portfolio', 'group=../ea:g/group')
-        return self.run_cli(TOOLKIT / 'unified.py', 'new', 'shop', '--project', str(self.project), *views)
+        return self.run_cli(TOOLKIT / 'hybrid.py', 'new', 'shop', '--project', str(self.project), *views)
 
     def launch(self, *arguments, **env):
-        return self.run_cli(self.project / 'unified.py', *arguments, **env)
+        return self.run_cli(self.project / 'hybrid.py', *arguments, **env)
 
     def set_config(self, **values):
-        path = self.project / 'unified.json'
+        path = self.project / 'hybrid.json'
         write(path, dict(json.loads(path.read_text()), **values))
 
     def link(self, *bricks):
@@ -358,7 +358,7 @@ class CliTest(unittest.TestCase):
         self.new()
         self.set_config(revision='0' * 40)
         self.assertIn('requires hybrid-architecture-factory commit', self.launch('list').stderr)
-        self.assertEqual(self.launch('list', UNIFIED_ALLOW_UNPINNED='1').returncode, 0)
+        self.assertEqual(self.launch('list', HYBRID_ALLOW_UNPINNED='1').returncode, 0)
         self.set_config(toolkit='../missing')
         self.assertIn('toolkit not found', self.launch('list').stderr)
 

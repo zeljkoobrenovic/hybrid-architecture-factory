@@ -5,8 +5,8 @@ architecture joins two or more views, each a productscape (a Productscape domain
 portfolio view (an ea-factory architecture), and adds links and evidence.
 
 The templates and generator belong to the separate **hybrid-architecture-factory**
-toolkit; `python3 unified.py info` locates it. `unified.json` records its path and pinned
-commit. After updating the toolkit checkout, run `python3 unified.py pin`.
+toolkit; `python3 hybrid.py info` locates it. `hybrid.json` records its path and pinned
+commit. After updating the toolkit checkout, run `python3 hybrid.py pin`.
 
 The views are read, never written. Edit them in the projects named in `architecture.json`,
 and rebuild an EA site before this project, which reads its `repository.js`.
@@ -25,6 +25,6 @@ Links are judgments: give each a confidence. Keep people data aggregated to orga
 After changes, run:
 
 ```sh
-python3 unified.py validate --all --strict
-python3 unified.py build --all
+python3 hybrid.py validate --all --strict
+python3 hybrid.py build --all
 ```

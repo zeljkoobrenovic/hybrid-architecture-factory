@@ -207,7 +207,7 @@ VIEW_LINK_TYPES = {
 }
 
 
-class UnifiedArchitecture:
+class HybridArchitecture:
     def __init__(self, directory, docs_root):
         self.dir = Path(directory)
         self.id = self.dir.name
@@ -632,7 +632,7 @@ class UnifiedArchitecture:
 
 
 def load_architecture(directory, docs_root):
-    return UnifiedArchitecture(directory, docs_root).load()
+    return HybridArchitecture(directory, docs_root).load()
 
 
 # ---------------------------------------------------------------- reconciliation
